@@ -118,6 +118,7 @@ fun ExerciseIllustration(
                         .fillMaxSize()
                         .padding(6.dp),
                 ) {
+                    if (size.width <= 0f || size.height <= 0f || vec.frameCount <= 0) return@Canvas
                     when (vec) {
                         is ParsedExerciseVectors.Monochrome -> {
                             val vb = 512f
@@ -131,6 +132,7 @@ fun ExerciseIllustration(
                             }
                         }
                         is ParsedExerciseVectors.Everkinetic -> {
+                            if (vec.width <= 0f || vec.height <= 0f) return@Canvas
                             val sc = minOf(size.width / vec.width, size.height / vec.height)
                             val ox = (size.width - vec.width * sc) / 2f
                             val oy = (size.height - vec.height * sc) / 2f

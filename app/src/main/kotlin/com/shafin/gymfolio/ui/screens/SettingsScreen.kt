@@ -23,17 +23,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,9 +72,12 @@ fun SettingsScreen(
     onExportAiMarkdown: () -> Unit = {},
     onBackupJson: () -> Unit = {},
     onRestoreJson: () -> Unit = {},
+    onUserNameChange: (String) -> Unit = {},
     onExportPlaceholder: (String) -> Unit = {},
 ) {
     val palette = GymFolioThemeDefaults.palette
+    var draftName by remember(prefs.userName) { mutableStateOf(prefs.userName) }
+    val nameDirty = draftName.trim() != prefs.userName
     val themeSubtitle = when (prefs.themeMode) {
         ThemeMode.SYSTEM -> "Follows device (${if (palette.isDark) "Dark" else "Light"})"
         ThemeMode.LIGHT -> "Clean light"
@@ -116,6 +126,45 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            // Profile
+            SettingsSection("Profile") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Display name", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (draftName.isEmpty()) {
+                                Text("Stranger", color = palette.labelTertiary, fontSize = 13.sp)
+                            }
+                            BasicTextField(
+                                value = draftName,
+                                onValueChange = { draftName = it.take(32) },
+                                singleLine = true,
+                                cursorBrush = SolidColor(palette.accent),
+                                textStyle = TextStyle(color = palette.labelSecondary, fontSize = 13.sp),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (nameDirty) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.accent)
+                                .clickable { onUserNameChange(draftName.trim()) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text("Save", color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
             // Appearance
             SettingsSection("Appearance") {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

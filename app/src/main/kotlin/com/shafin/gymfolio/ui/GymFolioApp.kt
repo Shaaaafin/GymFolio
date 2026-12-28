@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -38,6 +39,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -90,8 +92,10 @@ import com.shafin.gymfolio.ui.screens.StatsScreen
 import com.shafin.gymfolio.ui.screens.WorkoutBuilderScreen
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -149,6 +153,18 @@ fun GymFolioApp(
     val exercisesById = remember(exercises) { exercises.associateBy { it.id } }
     val exerciseNames = remember(exercises) { exercises.associate { it.id to it.name } }
     val catalogLookup = remember(exercises) { exercises.map { CatalogLookup(it.id, it.name) } }
+    val parsedMusclesById by produceState(
+        initialValue = emptyMap<String, Pair<List<String>, List<String>>>(),
+        key1 = exercises,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            exercises.associate { ex ->
+                val pri = runCatching { json.decodeFromString<List<String>>(ex.primaryMusclesJson) }.getOrDefault(emptyList())
+                val sec = runCatching { json.decodeFromString<List<String>>(ex.secondaryMusclesJson) }.getOrDefault(emptyList())
+                ex.id to (pri to sec)
+            }
+        }
+    }
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var statsInitialPage by remember { mutableStateOf(0) }
@@ -352,21 +368,28 @@ fun GymFolioApp(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 val showLiveChip = activeDraftEntity != null && overlay != FullscreenOverlay.ActiveWorkout
-                if (currentTab == MainTab.HOME) {
-                    val dateEyebrow = remember {
-                        LocalDate.now()
-                            .format(DateTimeFormatter.ofPattern("EEE · MMM d", Locale.ENGLISH))
-                            .uppercase()
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.background)
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                val topBarBg by animateColorAsState(
+                    targetValue = if (currentTab == MainTab.HOME) palette.background else palette.barBackground,
+                    animationSpec = tween(if (reducedMotion) 0 else GymFolioMotion.MICRO_COLOR_MS),
+                    label = "topBarBg",
+                )
+                val dateEyebrow = remember {
+                    LocalDate.now()
+                        .format(DateTimeFormatter.ofPattern("EEE · MMM d", Locale.ENGLISH))
+                        .uppercase()
+                }
+                // Single fixed-height 60dp top bar across all tabs so Scaffold padding never jumps
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(topBarBg)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .height(60.dp)
+                        .padding(start = 16.dp, end = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (currentTab == MainTab.HOME) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -384,45 +407,13 @@ fun GymFolioApp(
                                 letterSpacing = 0.8.sp,
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (showLiveChip) {
-                                LiveStopwatchChip(elapsedText) { overlay = FullscreenOverlay.ActiveWorkout }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .clickable { overlay = FullscreenOverlay.Settings },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = GymFolioIcons.Settings,
-                                    contentDescription = "Settings",
-                                    tint = palette.labelSecondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                    } else {
+                        val subtitle = when (currentTab) {
+                            MainTab.PLANS -> "${routines.size} plan${if (routines.size == 1) "" else "s"}"
+                            MainTab.STATS -> "Progress, muscles, body & history"
+                            MainTab.EXERCISES -> "${exercises.size} exercises"
+                            MainTab.HOME -> ""
                         }
-                    }
-                } else {
-                    val subtitle = when (currentTab) {
-                        MainTab.PLANS -> "${routines.size} plan${if (routines.size == 1) "" else "s"}"
-                        MainTab.STATS -> "Progress, muscles, body & history"
-                        MainTab.EXERCISES -> "${exercises.size} exercises"
-                        MainTab.HOME -> ""
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.barBackground)
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -445,38 +436,40 @@ fun GymFolioApp(
                                 Text(
                                     text = currentTab.label,
                                     color = palette.label,
-                                    fontSize = 20.sp,
+                                    fontSize = 19.sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
                                 )
                                 Text(
                                     text = subtitle,
                                     color = palette.labelSecondary,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
                                 )
                             }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (showLiveChip) {
+                            LiveStopwatchChip(elapsedText) { overlay = FullscreenOverlay.ActiveWorkout }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(if (currentTab == MainTab.HOME) androidx.compose.ui.graphics.Color.Transparent else palette.surfaceHigh)
+                                .clickable { overlay = FullscreenOverlay.Settings },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (showLiveChip) {
-                                LiveStopwatchChip(elapsedText) { overlay = FullscreenOverlay.ActiveWorkout }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.surfaceHigh)
-                                    .clickable { overlay = FullscreenOverlay.Settings },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = GymFolioIcons.Settings,
-                                    contentDescription = "Settings",
-                                    tint = palette.label,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
+                            Icon(
+                                imageVector = GymFolioIcons.Settings,
+                                contentDescription = "Settings",
+                                tint = if (currentTab == MainTab.HOME) palette.labelSecondary else palette.label,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     }
                 }
@@ -494,15 +487,12 @@ fun GymFolioApp(
                 )
             },
         ) { innerPadding ->
-            Crossfade(
-                targetState = currentTab,
-                animationSpec = tween(if (reducedMotion) 0 else GymFolioMotion.TAB_CROSSFADE_MS),
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                label = "tabCrossfade",
-            ) { tab ->
-                when (tab) {
+            ) {
+                when (currentTab) {
                     MainTab.HOME -> HomeScreen(
                         prefs = prefs,
                         routines = routines,
@@ -596,6 +586,7 @@ fun GymFolioApp(
                     )
                     MainTab.EXERCISES -> ExercisesScreen(
                         exercises = exercises,
+                        parsedMusclesById = parsedMusclesById,
                         assetCatalog = app.assetCatalog,
                         artIsDark = artIsDark,
                         onOpenDemo = { ex -> overlay = FullscreenOverlay.ExerciseDemo(ex) },
@@ -629,6 +620,12 @@ fun GymFolioApp(
                     onExportAiMarkdown = { exportMdLauncher.launch("gymfolio-overview-${LocalDate.now()}.md") },
                     onBackupJson = { exportJsonLauncher.launch("gymfolio-backup-${LocalDate.now()}.json") },
                     onRestoreJson = { restoreJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+                    onUserNameChange = { newName ->
+                        scope.launch {
+                            app.preferences.setUserProfile(newName, prefs.userAge, onboardingDone = true)
+                            showMessage(if (newName.isBlank()) "Name cleared" else "Updated name to $newName")
+                        }
+                    },
                 )
                 FullscreenOverlay.NewRoutine -> NewRoutineScreen(
                     catalog = catalogLookup,

@@ -587,43 +587,38 @@ fun NewRoutineScreen(
             .fillMaxSize()
             .background(palette.background),
     ) {
-        Row(
+        // Fixed top header with pinned Manual | Import from AI segmented control
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.barBackground)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .windowInsetsPadding(WindowInsets.statusBars),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(GymFolioIcons.Back, contentDescription = "Back", tint = palette.label, modifier = Modifier.size(21.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("New Routine", color = palette.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("Manual or full-routine AI import", color = palette.labelSecondary, fontSize = 12.sp)
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .imePadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Mode switch
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(GymFolioIcons.Back, contentDescription = "Back", tint = palette.label, modifier = Modifier.size(21.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("New Routine", color = palette.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Manual or full-routine AI import", color = palette.labelSecondary, fontSize = 12.sp)
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surfaceHigh)
                     .padding(4.dp),
@@ -648,7 +643,17 @@ fun NewRoutineScreen(
                     }
                 }
             }
+            HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+        }
 
+        // Scrollable form body between fixed top bar and fixed bottom action bar
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             if (!isAiMode) {
                 OutlinedTextField(
                     value = name,
@@ -734,7 +739,17 @@ fun NewRoutineScreen(
                 Spacer(Modifier.width(4.dp))
                 Text("Set as default plan on Home", color = palette.label, fontSize = 13.sp)
             }
+        }
 
+        // Fixed bottom primary CTA
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.barBackground)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

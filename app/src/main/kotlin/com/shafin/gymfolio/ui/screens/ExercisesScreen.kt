@@ -87,6 +87,7 @@ private val PRIMARY_MUSCLE_OPTIONS = listOf(
 @Composable
 fun ExercisesScreen(
     exercises: List<ExerciseEntity>,
+    parsedMusclesById: Map<String, Pair<List<String>, List<String>>> = emptyMap(),
     assetCatalog: AssetCatalogLoader,
     artIsDark: Boolean,
     onOpenDemo: (ExerciseEntity) -> Unit,
@@ -94,22 +95,27 @@ fun ExercisesScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = GymFolioThemeDefaults.palette
-    val json = remember { Json { ignoreUnknownKeys = true } }
 
     var searchQuery by remember { mutableStateOf("") }
     var eqFilter by remember { mutableStateOf("All") }
     var pageLimit by remember { mutableIntStateOf(40) }
 
-    val filtered = remember(exercises, searchQuery, eqFilter) {
+    val filtered = remember(exercises, parsedMusclesById, searchQuery, eqFilter) {
         exercises.filter { ex ->
             val eqOk = eqFilter == "All" ||
                 (eqFilter == "Custom" && ex.isCustom) ||
                 ex.equipment.equals(eqFilter, ignoreCase = true)
             if (!eqOk) return@filter false
             if (searchQuery.isBlank()) return@filter true
-            val primary = runCatching { json.decodeFromString<List<String>>(ex.primaryMusclesJson) }.getOrDefault(emptyList())
-            val secondary = runCatching { json.decodeFromString<List<String>>(ex.secondaryMusclesJson) }.getOrDefault(emptyList())
-            ExerciseSearch.matches(searchQuery, ex.name, ex.equipment, ex.muscleGroup, primary, secondary)
+            val muscles = parsedMusclesById[ex.id]
+            ExerciseSearch.matches(
+                searchQuery,
+                ex.name,
+                ex.equipment,
+                ex.muscleGroup,
+                muscles?.first.orEmpty(),
+                muscles?.second.orEmpty(),
+            )
         }
     }
     val shown = filtered.take(pageLimit)
@@ -210,9 +216,8 @@ fun ExercisesScreen(
         }
 
         items(shown, key = { it.id }) { ex ->
-            val primaryNames = remember(ex.primaryMusclesJson) {
-                runCatching { json.decodeFromString<List<String>>(ex.primaryMusclesJson) }
-                    .getOrDefault(emptyList())
+            val primaryNames = remember(ex.id, parsedMusclesById) {
+                parsedMusclesById[ex.id]?.first.orEmpty()
                     .joinToString(", ") { MuscleMapMapping.displayNameFor(MuscleMapMapping.mapTagToSlugs(it).firstOrNull() ?: it).substringBefore(' ') }
             }
             Row(

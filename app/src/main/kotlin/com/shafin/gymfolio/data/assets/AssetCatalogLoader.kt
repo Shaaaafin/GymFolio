@@ -6,15 +6,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.vector.PathParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.lang.ref.WeakReference
+import java.io.ByteArrayInputStream
+import java.io.DataInputStream
+import java.io.FileInputStream
 import java.util.zip.GZIPInputStream
 
 @Serializable
@@ -73,15 +78,21 @@ data class BodyFigurePaths(val front: BodySidePaths, val back: BodySidePaths)
  */
 class AssetCatalogLoader(private val context: Context) {
 
+    private data class PackEntry(val offset: Long, val length: Int)
+
     private val json = Json { ignoreUnknownKeys = true }
     private val animCache = LruCache<String, ExerciseAnimData>(64)
     private val vectorCache = LruCache<String, ParsedExerciseVectors>(64)
+    private val packMutex = Mutex()
 
     @Volatile
     private var cachedExercises: List<BundledExercise>? = null
 
     @Volatile
-    private var cachedAnimsRoot: WeakReference<JsonObject>? = null
+    private var packBodyStart: Long = 0L
+
+    @Volatile
+    private var packIndex: Map<String, PackEntry>? = null
 
     @Volatile
     private var cachedBodyPathsRoot: JsonObject? = null
@@ -145,15 +156,61 @@ class AssetCatalogLoader(private val context: Context) {
         return BodySidePaths(viewBox = vb, muscles = map)
     }
 
+    private suspend fun ensurePackIndex(): Map<String, PackEntry> {
+        packIndex?.let { return it }
+        return packMutex.withLock {
+            packIndex?.let { return it }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.assets.open("hybrid_anims.pack").use { raw ->
+                        val dis = DataInputStream(raw)
+                        val indexLen = dis.readInt()
+                        val indexBytes = ByteArray(indexLen)
+                        dis.readFully(indexBytes)
+                        val obj = json.parseToJsonElement(indexBytes.decodeToString()).jsonObject
+                        val parsed = HashMap<String, PackEntry>(obj.size)
+                        for ((k, v) in obj) {
+                            val arr = v.jsonArray
+                            parsed[k] = PackEntry(
+                                offset = arr[0].jsonPrimitive.int.toLong(),
+                                length = arr[1].jsonPrimitive.int,
+                            )
+                        }
+                        packBodyStart = 4L + indexLen.toLong()
+                        packIndex = parsed
+                        parsed
+                    }
+                }.getOrDefault(emptyMap())
+            }
+        }
+    }
+
+    private fun readPackEntryJson(artKey: String, entry: PackEntry): JsonObject? = runCatching {
+        context.assets.openFd("hybrid_anims.pack").use { afd ->
+            FileInputStream(afd.fileDescriptor).use { fis ->
+                val channel = fis.channel
+                val targetPos = afd.startOffset + packBodyStart + entry.offset
+                val buf = java.nio.ByteBuffer.allocate(entry.length)
+                var readTotal = 0
+                while (readTotal < entry.length) {
+                    val n = channel.read(buf, targetPos + readTotal)
+                    if (n <= 0) break
+                    readTotal += n
+                }
+                val bytes = buf.array()
+                val text = GZIPInputStream(ByteArrayInputStream(bytes, 0, readTotal))
+                    .bufferedReader()
+                    .use { it.readText() }
+                json.parseToJsonElement(text).jsonObject
+            }
+        }
+    }.getOrNull()
+
     suspend fun loadAnimation(artKey: String): ExerciseAnimData? = withContext(Dispatchers.IO) {
         animCache.get(artKey)?.let { return@withContext it }
-        val root = cachedAnimsRoot?.get() ?: run {
-            val raw = GZIPInputStream(context.assets.open("hybrid_anims.json.gz"))
-                .bufferedReader()
-                .use { it.readText() }
-            json.parseToJsonElement(raw).jsonObject.also { cachedAnimsRoot = WeakReference(it) }
-        }
-        val obj = root[artKey]?.jsonObject ?: return@withContext null
+        val index = ensurePackIndex()
+        val entry = index[artKey] ?: return@withContext null
+        val obj = readPackEntryJson(artKey, entry) ?: return@withContext null
         val type = obj["t"]?.jsonPrimitive?.content ?: return@withContext null
         val parsed: ExerciseAnimData = if (type == "ek") {
             val w = obj["w"]?.jsonPrimitive?.doubleOrNull?.toFloat() ?: 240f
@@ -178,58 +235,60 @@ class AssetCatalogLoader(private val context: Context) {
 
     suspend fun loadParsedVectors(artKey: String): ParsedExerciseVectors? = withContext(Dispatchers.Default) {
         vectorCache.get(artKey)?.let { return@withContext it }
-        val raw = loadAnimation(artKey) ?: return@withContext null
-        val parsed: ParsedExerciseVectors = when (raw) {
-            is ExerciseAnimData.Monochrome -> {
-                val paths = raw.frames.mapNotNull { d ->
-                    runCatching {
-                        PathParser().parsePathString(d).toPath().apply {
-                            fillType = PathFillType.EvenOdd
-                        }
-                    }.getOrNull()
+        runCatching {
+            val raw = loadAnimation(artKey) ?: return@withContext null
+            val parsed: ParsedExerciseVectors = when (raw) {
+                is ExerciseAnimData.Monochrome -> {
+                    val paths = raw.frames.mapNotNull { d ->
+                        runCatching {
+                            PathParser().parsePathString(d).toPath().apply {
+                                fillType = PathFillType.EvenOdd
+                            }
+                        }.getOrNull()
+                    }
+                    if (paths.isEmpty()) return@withContext null
+                    ParsedExerciseVectors.Monochrome(frames = paths)
                 }
-                if (paths.isEmpty()) return@withContext null
-                ParsedExerciseVectors.Monochrome(frames = paths)
-            }
-            is ExerciseAnimData.Everkinetic -> {
-                val frames = raw.frames.map { f ->
-                    val layers = mutableListOf<ParsedEkLayer>()
-                    val groups = gGroupRegex.findAll(f.svgInner).toList()
-                    if (groups.isNotEmpty()) {
-                        for (g in groups) {
-                            val fill = g.groupValues[1].trim().lowercase()
-                            val isBg = fill == "#fff" || fill == "#ffffff"
-                            val inner = g.groupValues[2]
-                            for (pm in pathDRegex.findAll(inner)) {
+                is ExerciseAnimData.Everkinetic -> {
+                    val frames = raw.frames.map { f ->
+                        val layers = mutableListOf<ParsedEkLayer>()
+                        val groups = gGroupRegex.findAll(f.svgInner).toList()
+                        if (groups.isNotEmpty()) {
+                            for (g in groups) {
+                                val fill = g.groupValues[1].trim().lowercase()
+                                val isBg = fill == "#fff" || fill == "#ffffff"
+                                val inner = g.groupValues[2]
+                                for (pm in pathDRegex.findAll(inner)) {
+                                    val d = pm.groupValues[1]
+                                    runCatching {
+                                        PathParser().parsePathString(d).toPath().apply {
+                                            fillType = PathFillType.EvenOdd
+                                        }
+                                    }.getOrNull()?.let { path ->
+                                        layers.add(ParsedEkLayer(isBackground = isBg, path = path))
+                                    }
+                                }
+                            }
+                        } else {
+                            for (pm in pathDRegex.findAll(f.svgInner)) {
                                 val d = pm.groupValues[1]
                                 runCatching {
                                     PathParser().parsePathString(d).toPath().apply {
                                         fillType = PathFillType.EvenOdd
                                     }
                                 }.getOrNull()?.let { path ->
-                                    layers.add(ParsedEkLayer(isBackground = isBg, path = path))
+                                    layers.add(ParsedEkLayer(isBackground = false, path = path))
                                 }
                             }
                         }
-                    } else {
-                        for (pm in pathDRegex.findAll(f.svgInner)) {
-                            val d = pm.groupValues[1]
-                            runCatching {
-                                PathParser().parsePathString(d).toPath().apply {
-                                    fillType = PathFillType.EvenOdd
-                                }
-                            }.getOrNull()?.let { path ->
-                                layers.add(ParsedEkLayer(isBackground = false, path = path))
-                            }
-                        }
+                        ParsedEkFrame(tx = f.tx, ty = f.ty, layers = layers)
                     }
-                    ParsedEkFrame(tx = f.tx, ty = f.ty, layers = layers)
+                    if (frames.isEmpty()) return@withContext null
+                    ParsedExerciseVectors.Everkinetic(width = raw.width, height = raw.height, frames = frames)
                 }
-                if (frames.isEmpty()) return@withContext null
-                ParsedExerciseVectors.Everkinetic(width = raw.width, height = raw.height, frames = frames)
             }
-        }
-        vectorCache.put(artKey, parsed)
-        parsed
+            vectorCache.put(artKey, parsed)
+            parsed
+        }.getOrNull()
     }
 }
