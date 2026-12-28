@@ -45,6 +45,9 @@ interface RoutineDao {
     @Query("DELETE FROM template_exercises WHERE workoutDayId = :dayId")
     suspend fun deleteTemplateExercisesForDay(dayId: String)
 
+    @Query("SELECT * FROM workout_days WHERE id = :dayId LIMIT 1")
+    suspend fun getDayById(dayId: String): WorkoutDayEntity?
+
     @Query("DELETE FROM workout_days WHERE id = :dayId")
     suspend fun deleteDay(dayId: String)
 
@@ -98,6 +101,12 @@ interface HistoryDao {
 
     @Query("SELECT * FROM logged_sets ORDER BY sortOrder ASC")
     fun observeAllLoggedSets(): Flow<List<LoggedSetEntity>>
+
+    @Query("SELECT * FROM logged_exercises")
+    suspend fun getAllLoggedExercises(): List<LoggedExerciseEntity>
+
+    @Query("SELECT * FROM logged_sets")
+    suspend fun getAllLoggedSets(): List<LoggedSetEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLog(log: HistoryLogEntity)

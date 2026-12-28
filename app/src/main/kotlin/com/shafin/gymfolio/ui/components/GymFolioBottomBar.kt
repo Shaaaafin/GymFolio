@@ -3,9 +3,11 @@ package com.shafin.gymfolio.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +64,7 @@ enum class MainTab(val label: String, val icon: ImageVector) {
  * - Idle: 58dp circular Start button (offset y = -29dp)
  * - Active minimized draft: 150x52dp diagonal-slash split Resume / End capsule (offset y = -26dp)
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GymFolioBottomBar(
     currentTab: MainTab,
@@ -69,6 +72,7 @@ fun GymFolioBottomBar(
     hasActiveDraft: Boolean,
     elapsedText: String,
     onStartClick: () -> Unit,
+    onStartLongClick: () -> Unit = {},
     onResumeClick: () -> Unit,
     onEndClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -139,10 +143,11 @@ fun GymFolioBottomBar(
                     .clip(CircleShape)
                     .background(palette.accent)
                     .border(width = 3.5.dp, color = palette.barBackground, shape = CircleShape)
-                    .clickable(
+                    .combinedClickable(
                         interactionSource = discInteraction,
                         indication = null,
                         onClick = onStartClick,
+                        onLongClick = onStartLongClick,
                     ),
                 contentAlignment = Alignment.Center,
             ) {

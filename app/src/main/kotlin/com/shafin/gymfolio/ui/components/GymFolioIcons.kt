@@ -285,4 +285,19 @@ object GymFolioIcons {
             }
         }
     }
+
+    val MoreVert: ImageVector by lazy {
+        strokeIcon("MoreVert") {
+            listOf(5f, 12f, 19f).forEach { cy ->
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(12f, cy - 1.8f)
+                    curveTo(13f, cy - 1.8f, 13.8f, cy - 1f, 13.8f, cy)
+                    curveTo(13.8f, cy + 1f, 13f, cy + 1.8f, 12f, cy + 1.8f)
+                    curveTo(11f, cy + 1.8f, 10.2f, cy + 1f, 10.2f, cy)
+                    curveTo(10.2f, cy - 1f, 11f, cy - 1.8f, 12f, cy - 1.8f)
+                    close()
+                }
+            }
+        }
+    }
 }

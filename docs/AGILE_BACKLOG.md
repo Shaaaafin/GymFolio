@@ -57,7 +57,7 @@
 
 ---
 
-### Sprint 3 — Active Workout, Stopwatch, Draft Recovery & Ongoing Notification *(NEXT)*
+### Sprint 3 — Active Workout, Stopwatch, Draft Recovery & Ongoing Notification *(COMPLETED)*
 **Goal:** Sweat-proof, crash-proof workout logging with zero lost sets.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|
@@ -69,7 +69,7 @@
 
 ---
 
-### Sprint 4 — Anatomical Heatmaps, Full-Screen Zoom & Exercise Library
+### Sprint 4 — Anatomical Heatmaps, Full-Screen Zoom & Exercise Library *(NEXT)*
 **Goal:** Crisp interactive muscle visualization and full exercise browsing/creation.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|

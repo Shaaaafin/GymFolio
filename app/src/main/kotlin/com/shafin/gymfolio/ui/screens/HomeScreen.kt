@@ -45,6 +45,7 @@ import com.shafin.gymfolio.data.db.HistoryLogEntity
 import com.shafin.gymfolio.data.prefs.AppPreferences
 import com.shafin.gymfolio.data.prefs.BodyFigure
 import com.shafin.gymfolio.domain.BodyMetricsCalculator
+import com.shafin.gymfolio.domain.CompletedWorkoutSummary
 import com.shafin.gymfolio.domain.RotationQueue
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
@@ -68,6 +69,8 @@ fun HomeScreen(
     history: List<HistoryLogEntity>,
     bodyLogs: List<BodyMeasurementEntity>,
     exerciseNames: Map<String, String>,
+    celebration: CompletedWorkoutSummary? = null,
+    onDismissCelebration: () -> Unit = {},
     onOpenNewRoutine: () -> Unit,
     onOpenPlans: () -> Unit,
     onPreviewDay: (WorkoutDayWithExercises) -> Unit,
@@ -125,6 +128,87 @@ fun HomeScreen(
                     color = palette.labelSecondary,
                     fontSize = 13.sp,
                 )
+            }
+        }
+
+        if (celebration != null) {
+            item(key = "celebration") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(palette.cardSurface)
+                        .border(1.2.dp, palette.accent, RoundedCornerShape(24.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(GymFolioIcons.Check, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(18.dp))
+                            }
+                            Column {
+                                Text("Great work — ${celebration.dayName} complete!", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Logged to History for today", color = palette.labelSecondary, fontSize = 11.sp)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(palette.surfaceHigh)
+                                .clickable(onClick = onDismissCelebration),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(GymFolioIcons.Close, contentDescription = "Dismiss", tint = palette.labelSecondary, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "Time" to celebration.durationText,
+                            "Sets" to celebration.totalSets.toString(),
+                            "Volume" to "${fmt1(celebration.volumeKg)} kg",
+                        ).forEach { (lbl, value) ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.surfaceHigh)
+                                    .padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(lbl, color = palette.labelSecondary, fontSize = 11.sp)
+                                Text(value, color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum"))
+                            }
+                        }
+                    }
+                    celebration.prs.forEach { pr ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.goldInk.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text("★ New PR · $pr", color = palette.goldInk, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
             }
         }
 
