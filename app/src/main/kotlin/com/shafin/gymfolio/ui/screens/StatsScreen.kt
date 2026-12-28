@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -449,7 +450,6 @@ private fun StatsMusclesPage(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 private data class GuideLandmark(
     val part: String,
     val label: String,
@@ -584,7 +584,7 @@ private fun BodyMeasurementGuideCard(
                     val ordered = GUIDE_LANDMARKS.filter { it.part != activePart } +
                         GUIDE_LANDMARKS.filter { it.part == activePart }
 
-                    val labelFontSizeSp = (36f * sc / density).sp
+                    val labelFontSizeSp = (36f * sc).toSp()
 
                     ordered.forEach { lm ->
                         val on = lm.part == activePart
@@ -676,6 +676,7 @@ private fun BodyMeasurementGuideCard(
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             maxLines = 1,
+                            softWrap = false,
                         )
                         drawText(
                             textLayoutResult = measured,
@@ -1222,22 +1223,22 @@ fun BodyLogScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BodyField("Neck (cm)", neck, null, Modifier.weight(1f)) { neck = it }
-                BodyField("Shoulders (cm)", shoulders, null, Modifier.weight(1f)) { shoulders = it }
+                BodyField("Neck (cm)", neck, null, Modifier.weight(1f), onFocused = { activeGuidePart = "neck" }) { neck = it }
+                BodyField("Shoulders (cm)", shoulders, null, Modifier.weight(1f), onFocused = { activeGuidePart = "shoulders" }) { shoulders = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BodyField("Chest (cm)", chest, null, Modifier.weight(1f)) { chest = it }
-                BodyField("Waist (cm)", waist, null, Modifier.weight(1f)) { waist = it }
+                BodyField("Chest (cm)", chest, null, Modifier.weight(1f), onFocused = { activeGuidePart = "chest" }) { chest = it }
+                BodyField("Waist (cm)", waist, null, Modifier.weight(1f), onFocused = { activeGuidePart = "waist" }) { waist = it }
             }
-            BodyField("Hips / Glutes (cm)", hips, null, Modifier.fillMaxWidth()) { hips = it }
+            BodyField("Hips / Glutes (cm)", hips, null, Modifier.fillMaxWidth(), onFocused = { activeGuidePart = "hips" }) { hips = it }
 
             Text("Bilateral Limbs — Left / Right (cm)", color = palette.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            PairField("Biceps", bL, bR, null, null, { bL = it }, { bR = it })
-            PairField("Forearms", fL, fR, null, null, { fL = it }, { fR = it })
-            PairField("Wrists", wL, wR, null, null, { wL = it }, { wR = it })
-            PairField("Thighs", tL, tR, null, null, { tL = it }, { tR = it })
-            PairField("Calves", cL, cR, null, null, { cL = it }, { cR = it })
-            PairField("Ankles", aL, aR, null, null, { aL = it }, { aR = it })
+            PairField("Biceps", bL, bR, null, null, { bL = it }, { bR = it }, onFocused = { activeGuidePart = "biceps" })
+            PairField("Forearms", fL, fR, null, null, { fL = it }, { fR = it }, onFocused = { activeGuidePart = "forearms" })
+            PairField("Wrists", wL, wR, null, null, { wL = it }, { wR = it }, onFocused = { activeGuidePart = "wrists" })
+            PairField("Thighs", tL, tR, null, null, { tL = it }, { tR = it }, onFocused = { activeGuidePart = "thighs" })
+            PairField("Calves", cL, cR, null, null, { cL = it }, { cR = it }, onFocused = { activeGuidePart = "calves" })
+            PairField("Ankles", aL, aR, null, null, { aL = it }, { aR = it }, onFocused = { activeGuidePart = "ankles" })
 
             Box(
                 modifier = Modifier
@@ -1559,7 +1560,14 @@ private fun PreviewStat(label: String, value: String, valueColor: Color) {
 }
 
 @Composable
-private fun BodyField(label: String, value: String, hint: String?, modifier: Modifier, onChange: (String) -> Unit) {
+private fun BodyField(
+    label: String,
+    value: String,
+    hint: String?,
+    modifier: Modifier,
+    onFocused: (() -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = { onChange(it.take(6)) },
@@ -1567,7 +1575,10 @@ private fun BodyField(label: String, value: String, hint: String?, modifier: Mod
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         placeholder = if (!hint.isNullOrBlank()) ({ Text(hint) }) else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier,
+        modifier = modifier.then(
+            if (onFocused != null) Modifier.onFocusChanged { if (it.isFocused) onFocused() }
+            else Modifier,
+        ),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = GymFolioThemeDefaults.palette.accent,
             unfocusedBorderColor = GymFolioThemeDefaults.palette.hairline,
@@ -1586,10 +1597,11 @@ private fun PairField(
     rHint: Double?,
     onL: (String) -> Unit,
     onR: (String) -> Unit,
+    onFocused: (() -> Unit)? = null,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BodyField("$label L", lVal, lHint?.let(::fmtNum), Modifier.weight(1f), onL)
-        BodyField("$label R", rVal, rHint?.let(::fmtNum), Modifier.weight(1f), onR)
+        BodyField("$label L", lVal, lHint?.let(::fmtNum), Modifier.weight(1f), onFocused, onL)
+        BodyField("$label R", rVal, rHint?.let(::fmtNum), Modifier.weight(1f), onFocused, onR)
     }
 }
 
