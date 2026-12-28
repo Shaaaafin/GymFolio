@@ -69,7 +69,7 @@
 
 ---
 
-### Sprint 4 — Anatomical Heatmaps, Full-Screen Zoom & Exercise Library *(NEXT)*
+### Sprint 4 — Anatomical Heatmaps, Full-Screen Zoom & Exercise Library *(COMPLETED)*
 **Goal:** Crisp interactive muscle visualization and full exercise browsing/creation.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|
@@ -80,7 +80,7 @@
 
 ---
 
-### Sprint 5 — Stats (`HorizontalPager`), Auto Body Composition & History
+### Sprint 5 — Stats (`HorizontalPager`), Auto Body Composition & History *(NEXT)*
 **Goal:** Complete analytics, estimated body fat / BMI, body guide, and unified strength + cardio history.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|

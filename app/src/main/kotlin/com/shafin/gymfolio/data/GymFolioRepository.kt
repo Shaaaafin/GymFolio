@@ -80,6 +80,32 @@ class GymFolioRepository(
 
     fun observeExercises(): Flow<List<ExerciseEntity>> = db.exerciseDao().observeAll()
 
+    suspend fun createCustomExercise(
+        name: String,
+        equipment: String,
+        primaryMuscle: String,
+        defaultWeightKg: Double?,
+        customMediaUri: String?,
+    ): String = withContext(Dispatchers.IO) {
+        val id = "cx_${UUID.randomUUID().toString().take(8)}"
+        db.exerciseDao().upsert(
+            ExerciseEntity(
+                id = id,
+                artKey = null,
+                name = name.trim(),
+                equipment = equipment,
+                muscleGroup = primaryMuscle.replaceFirstChar { it.uppercase() },
+                defaultWeightKg = defaultWeightKg,
+                primaryMusclesJson = json.encodeToString(listOf(primaryMuscle)),
+                secondaryMusclesJson = "[]",
+                cuesJson = json.encodeToString(listOf("Custom exercise created by you.")),
+                customMediaUri = customMediaUri,
+                isCustom = true,
+            ),
+        )
+        id
+    }
+
     fun observeHistory(): Flow<List<HistoryLogEntity>> = db.historyDao().observeAll()
 
     fun observeBodyMeasurements(): Flow<List<BodyMeasurementEntity>> = db.bodyMeasurementDao().observeAll()

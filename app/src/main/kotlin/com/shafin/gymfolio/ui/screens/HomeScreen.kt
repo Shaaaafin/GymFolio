@@ -40,14 +40,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shafin.gymfolio.data.RoutineWithDays
 import com.shafin.gymfolio.data.WorkoutDayWithExercises
+import com.shafin.gymfolio.data.assets.BodyFigurePaths
 import com.shafin.gymfolio.data.db.BodyMeasurementEntity
 import com.shafin.gymfolio.data.db.HistoryLogEntity
 import com.shafin.gymfolio.data.prefs.AppPreferences
 import com.shafin.gymfolio.data.prefs.BodyFigure
 import com.shafin.gymfolio.domain.BodyMetricsCalculator
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
+import com.shafin.gymfolio.domain.MuscleSlugBreakdown
 import com.shafin.gymfolio.domain.RotationQueue
 import com.shafin.gymfolio.ui.components.GymFolioIcons
+import com.shafin.gymfolio.ui.components.MuscleMapView
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
 import java.time.LocalDate
 import java.time.format.TextStyle as JavaTextStyle
@@ -69,6 +72,9 @@ fun HomeScreen(
     history: List<HistoryLogEntity>,
     bodyLogs: List<BodyMeasurementEntity>,
     exerciseNames: Map<String, String>,
+    bodyPaths: BodyFigurePaths? = null,
+    weeklyBreakdown: Map<String, MuscleSlugBreakdown> = emptyMap(),
+    isRedHeat: Boolean = true,
     celebration: CompletedWorkoutSummary? = null,
     onDismissCelebration: () -> Unit = {},
     onOpenNewRoutine: () -> Unit,
@@ -610,6 +616,17 @@ fun HomeScreen(
                         color = palette.labelTertiary,
                         fontSize = 11.sp,
                     )
+                    if (bodyPaths != null) {
+                        MuscleMapView(
+                            bodyPaths = bodyPaths,
+                            breakdown = weeklyBreakdown,
+                            isRedHeat = isRedHeat,
+                            mini = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(62.dp),
+                        )
+                    }
                 }
 
                 // Body tile

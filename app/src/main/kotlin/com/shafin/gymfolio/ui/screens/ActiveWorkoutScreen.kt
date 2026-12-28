@@ -66,15 +66,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shafin.gymfolio.data.RoutineWithDays
 import com.shafin.gymfolio.data.WorkoutDayWithExercises
+import com.shafin.gymfolio.data.assets.BodyFigurePaths
 import com.shafin.gymfolio.data.db.ExerciseEntity
 import com.shafin.gymfolio.domain.ActiveExerciseState
 import com.shafin.gymfolio.domain.ActiveSetState
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.ActiveWorkoutPayload
-import com.shafin.gymfolio.domain.MuscleSetInput
-import com.shafin.gymfolio.domain.MuscleVolumeCalculator
+import com.shafin.gymfolio.domain.MuscleMapExerciseInput
+import com.shafin.gymfolio.domain.MuscleMapMapping
+import com.shafin.gymfolio.domain.MuscleSlugBreakdown
 import com.shafin.gymfolio.domain.RotationQueue
 import com.shafin.gymfolio.ui.components.GymFolioIcons
+import com.shafin.gymfolio.ui.components.MuscleMapView
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
 import kotlinx.serialization.json.Json
@@ -95,6 +98,10 @@ fun ActiveWorkoutScreen(
     elapsedSec: Long,
     restRemainingSec: Long,
     exercisesById: Map<String, ExerciseEntity>,
+    bodyPaths: BodyFigurePaths? = null,
+    isRedHeat: Boolean = true,
+    onTapMuscle: (String, Map<String, MuscleSlugBreakdown>) -> Unit = { _, _ -> },
+    onExpandMap: (String, Map<String, MuscleSlugBreakdown>) -> Unit = { _, _ -> },
     onMinimize: () -> Unit,
     onUpdatePayload: (ActiveWorkoutPayload, Boolean) -> Unit,
     onAdjustRest: (Long) -> Unit,
@@ -125,7 +132,7 @@ fun ActiveWorkoutScreen(
     val allDone = totalCount > 0 && doneCount == totalCount
     val progress = if (totalCount > 0) doneCount.toFloat() / totalCount.toFloat() else 0f
 
-    val muscleHeat = remember(payload, exercisesById) {
+    val muscleBreakdown = remember(payload, exercisesById) {
         val inputs = payload.exercises.map { ex ->
             val meta = exercisesById[ex.exerciseId]
             val primary = meta?.let {
@@ -134,13 +141,14 @@ fun ActiveWorkoutScreen(
             val secondary = meta?.let {
                 runCatching { json.decodeFromString<List<String>>(it.secondaryMusclesJson) }.getOrDefault(emptyList())
             }.orEmpty()
-            MuscleSetInput(
+            MuscleMapExerciseInput(
+                exerciseName = ex.displayName,
                 setCount = ex.sets.size,
                 primaryMuscles = primary,
                 secondaryMuscles = secondary,
             )
         }
-        MuscleVolumeCalculator.compute(inputs)
+        MuscleMapMapping.computeBreakdown(inputs)
     }
 
     Column(
@@ -356,36 +364,17 @@ fun ActiveWorkoutScreen(
                         }
                     }
                     if (summaryVisible) {
-                        val topMuscles = muscleHeat.effectiveSets.entries
-                            .sortedByDescending { it.value }
-                            .take(6)
-                        if (topMuscles.isEmpty()) {
-                            Text("Interactive body heatmap plugs in during Sprint 4.", color = palette.labelSecondary, fontSize = 12.sp)
-                        } else {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                topMuscles.forEach { (slug, eff) ->
-                                    val nice = slug.replace('-', ' ').replaceFirstChar { it.uppercase() }
-                                    val pts = if (eff % 1.0 == 0.0) eff.toInt().toString() else eff.toString()
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(palette.surfaceHigh)
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    ) {
-                                        Text(
-                                            text = "$nice · $pts",
-                                            color = palette.label,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            style = TextStyle(fontFeatureSettings = "tnum"),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        MuscleMapView(
+                            bodyPaths = bodyPaths,
+                            breakdown = muscleBreakdown,
+                            isRedHeat = isRedHeat,
+                            showExpandButton = true,
+                            onTapMuscle = { slug -> onTapMuscle(slug, muscleBreakdown) },
+                            onExpand = { onExpandMap(payload.dayName, muscleBreakdown) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp),
+                        )
                     }
                 }
             }

@@ -51,17 +51,28 @@ import androidx.compose.ui.unit.sp
 import com.shafin.gymfolio.GymFolioApplication
 import com.shafin.gymfolio.data.RoutineWithDays
 import com.shafin.gymfolio.data.WorkoutDayWithExercises
+import com.shafin.gymfolio.data.assets.BodyFigurePaths
+import com.shafin.gymfolio.data.db.ExerciseEntity
 import com.shafin.gymfolio.data.prefs.AppPreferences
+import com.shafin.gymfolio.data.prefs.ArtTheme
+import com.shafin.gymfolio.data.prefs.BodyFigure
+import com.shafin.gymfolio.data.prefs.HeatmapPalette
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.CatalogLookup
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
+import com.shafin.gymfolio.domain.MuscleSlugBreakdown
 import com.shafin.gymfolio.domain.RotationQueue
+import com.shafin.gymfolio.ui.components.FullscreenMuscleMapOverlay
 import com.shafin.gymfolio.ui.components.GymFolioBottomBar
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.components.GymFolioLogo
 import com.shafin.gymfolio.ui.components.MainTab
+import com.shafin.gymfolio.ui.components.MuscleBreakdownSheet
 import com.shafin.gymfolio.ui.screens.ActiveWorkoutScreen
 import com.shafin.gymfolio.ui.screens.ConfirmEndWorkoutSheet
+import com.shafin.gymfolio.ui.screens.CustomExerciseSheet
+import com.shafin.gymfolio.ui.screens.ExerciseDemoScreen
+import com.shafin.gymfolio.ui.screens.ExercisesScreen
 import com.shafin.gymfolio.ui.screens.HomeScreen
 import com.shafin.gymfolio.ui.screens.NewRoutineScreen
 import com.shafin.gymfolio.ui.screens.OnboardingScreen
@@ -81,6 +92,7 @@ private sealed interface FullscreenOverlay {
     data object Settings : FullscreenOverlay
     data object NewRoutine : FullscreenOverlay
     data object ActiveWorkout : FullscreenOverlay
+    data class ExerciseDemo(val exercise: ExerciseEntity) : FullscreenOverlay
     data class WorkoutBuilder(
         val routineId: String,
         val routineName: String,
@@ -88,6 +100,16 @@ private sealed interface FullscreenOverlay {
         val sortOrder: Int,
     ) : FullscreenOverlay
 }
+
+private data class FsMapState(
+    val title: String,
+    val breakdown: Map<String, MuscleSlugBreakdown>,
+)
+
+private data class MuscleSheetState(
+    val slug: String,
+    val breakdown: Map<String, MuscleSlugBreakdown>,
+)
 
 @Composable
 fun GymFolioApp(
@@ -121,8 +143,23 @@ fun GymFolioApp(
     var overlay by remember { mutableStateOf<FullscreenOverlay?>(null) }
     var showQuickPicker by remember { mutableStateOf(false) }
     var showEndSheet by remember { mutableStateOf(false) }
+    var showCustomExerciseSheet by remember { mutableStateOf(false) }
+    var fsMapState by remember { mutableStateOf<FsMapState?>(null) }
+    var muscleSheetState by remember { mutableStateOf<MuscleSheetState?>(null) }
+    var bodyPaths by remember { mutableStateOf<BodyFigurePaths?>(null) }
     var celebration by remember { mutableStateOf<CompletedWorkoutSummary?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val artIsDark = when (prefs.artTheme) {
+        ArtTheme.AUTO -> palette.isDark
+        ArtTheme.DARK -> true
+        ArtTheme.LIGHT -> false
+    }
+    val isRedHeat = prefs.heatmapPalette == HeatmapPalette.RED_HEAT
+
+    LaunchedEffect(prefs.bodyFigure) {
+        bodyPaths = app.assetCatalog.loadBodyFigurePaths(isFemale = prefs.bodyFigure == BodyFigure.FEMALE)
+    }
 
     LaunchedEffect(Unit) {
         app.repository.ensureCatalogSeeded()
@@ -220,8 +257,8 @@ fun GymFolioApp(
     val enterMs = if (reducedMotion) 0 else GymFolioMotion.FULLSCREEN_ENTER_MS
     val exitMs = if (reducedMotion) 0 else GymFolioMotion.FULLSCREEN_EXIT_MS
 
-    BackHandler(enabled = overlay != null) {
-        overlay = null
+    BackHandler(enabled = fsMapState != null || overlay != null) {
+        if (fsMapState != null) fsMapState = null else overlay = null
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -387,6 +424,8 @@ fun GymFolioApp(
                         history = history,
                         bodyLogs = bodyLogs,
                         exerciseNames = exerciseNames,
+                        bodyPaths = bodyPaths,
+                        isRedHeat = isRedHeat,
                         celebration = celebration,
                         onDismissCelebration = { celebration = null },
                         onOpenNewRoutine = { overlay = FullscreenOverlay.NewRoutine },
@@ -452,9 +491,12 @@ fun GymFolioApp(
                         title = "Stats & Body (Sprint 5)",
                         body = "Silent HorizontalPager across Progress, Muscles, Body (auto US Navy BF%, BMI, Lean/Fat Mass, FFMI, WHtR), and serial Strength + Cardio History.",
                     )
-                    MainTab.EXERCISES -> SprintPlaceholder(
-                        title = "${exercises.size} Offline Exercises",
-                        body = "Compressed 2-frame black & white illustrations loaded lazily via WeakReference + 64-item LRU cache. Full browser & Exercise Demo arrive in Sprint 4.",
+                    MainTab.EXERCISES -> ExercisesScreen(
+                        exercises = exercises,
+                        assetCatalog = app.assetCatalog,
+                        artIsDark = artIsDark,
+                        onOpenDemo = { ex -> overlay = FullscreenOverlay.ExerciseDemo(ex) },
+                        onOpenCustom = { showCustomExerciseSheet = true },
                     )
                 }
             }
@@ -517,6 +559,10 @@ fun GymFolioApp(
                                 elapsedSec = elapsedSec,
                                 restRemainingSec = restRemainingSec,
                                 exercisesById = exercisesById,
+                                bodyPaths = bodyPaths,
+                                isRedHeat = isRedHeat,
+                                onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
+                                onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
                                 onMinimize = { overlay = null },
                                 onUpdatePayload = { updated, startRest ->
                                     scope.launch {
@@ -594,6 +640,16 @@ fun GymFolioApp(
                         }
                     }
                 }
+                is FullscreenOverlay.ExerciseDemo -> ExerciseDemoScreen(
+                    exercise = current.exercise,
+                    assetCatalog = app.assetCatalog,
+                    bodyPaths = bodyPaths,
+                    artIsDark = artIsDark,
+                    isRedHeat = isRedHeat,
+                    onBack = { overlay = null },
+                    onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
+                    onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
+                )
                 is FullscreenOverlay.WorkoutBuilder -> WorkoutBuilderScreen(
                     routineName = current.routineName,
                     editingDay = current.editingDay,
@@ -618,6 +674,41 @@ fun GymFolioApp(
                 null -> Unit
             }
         }
+    }
+
+    val activeFsMap = fsMapState
+    if (activeFsMap != null) {
+        FullscreenMuscleMapOverlay(
+            title = activeFsMap.title,
+            bodyPaths = bodyPaths,
+            breakdown = activeFsMap.breakdown,
+            isRedHeat = isRedHeat,
+            selectedSlug = muscleSheetState?.slug,
+            onTapMuscle = { slug -> muscleSheetState = MuscleSheetState(slug, activeFsMap.breakdown) },
+            onClose = { fsMapState = null },
+        )
+    }
+
+    val activeMuscleSheet = muscleSheetState
+    if (activeMuscleSheet != null) {
+        MuscleBreakdownSheet(
+            slug = activeMuscleSheet.slug,
+            breakdown = activeMuscleSheet.breakdown[activeMuscleSheet.slug],
+            onDismiss = { muscleSheetState = null },
+        )
+    }
+
+    if (showCustomExerciseSheet) {
+        CustomExerciseSheet(
+            onDismiss = { showCustomExerciseSheet = false },
+            onCreate = { name, eq, muscle, defW, mediaUri ->
+                showCustomExerciseSheet = false
+                scope.launch {
+                    app.repository.createCustomExercise(name, eq, muscle, defW, mediaUri)
+                    showMessage("Added \"$name\"")
+                }
+            },
+        )
     }
 
     if (showQuickPicker) {
