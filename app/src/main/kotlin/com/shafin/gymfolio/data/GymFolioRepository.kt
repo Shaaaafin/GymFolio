@@ -1,0 +1,272 @@
+package com.shafin.gymfolio.data
+
+import com.shafin.gymfolio.data.assets.AssetCatalogLoader
+import com.shafin.gymfolio.data.db.BodyMeasurementEntity
+import com.shafin.gymfolio.data.db.ExerciseEntity
+import com.shafin.gymfolio.data.db.GymFolioDatabase
+import com.shafin.gymfolio.data.db.HistoryLogEntity
+import com.shafin.gymfolio.data.db.RoutineEntity
+import com.shafin.gymfolio.data.db.TemplateExerciseEntity
+import com.shafin.gymfolio.data.db.TemplateSetEntity
+import com.shafin.gymfolio.data.db.WorkoutDayEntity
+import com.shafin.gymfolio.domain.ParsedExercise
+import com.shafin.gymfolio.domain.ParsedRoutine
+import com.shafin.gymfolio.domain.ParsedWorkoutDay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.util.UUID
+
+data class TemplateExerciseWithSets(
+    val entity: TemplateExerciseEntity,
+    val sets: List<TemplateSetEntity>,
+)
+
+data class WorkoutDayWithExercises(
+    val day: WorkoutDayEntity,
+    val exercises: List<TemplateExerciseWithSets>,
+) {
+    val totalSets: Int get() = exercises.sumOf { it.sets.size }
+}
+
+data class RoutineWithDays(
+    val routine: RoutineEntity,
+    val days: List<WorkoutDayWithExercises>,
+)
+
+/**
+ * Single repository coordinating Room persistence, catalog seeding,
+ * routines/rotation queue mutations, and workout/routine imports.
+ */
+class GymFolioRepository(
+    private val db: GymFolioDatabase,
+    private val assetCatalog: AssetCatalogLoader,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun ensureCatalogSeeded() = withContext(Dispatchers.IO) {
+        if (db.exerciseDao().count() > 0) return@withContext
+        val bundled = assetCatalog.loadExercises()
+        val entities = bundled.map { ex ->
+            ExerciseEntity(
+                id = ex.id,
+                artKey = ex.art,
+                name = ex.name,
+                equipment = ex.eq,
+                muscleGroup = ex.group,
+                defaultWeightKg = ex.defaultWeightKg,
+                primaryMusclesJson = json.encodeToString(ex.primary),
+                secondaryMusclesJson = json.encodeToString(ex.secondary),
+                cuesJson = json.encodeToString(ex.cues),
+                isCustom = false,
+            )
+        }
+        db.exerciseDao().upsertAll(entities)
+    }
+
+    fun observeExercises(): Flow<List<ExerciseEntity>> = db.exerciseDao().observeAll()
+
+    fun observeHistory(): Flow<List<HistoryLogEntity>> = db.historyDao().observeAll()
+
+    fun observeBodyMeasurements(): Flow<List<BodyMeasurementEntity>> = db.bodyMeasurementDao().observeAll()
+
+    fun observeRecentExerciseIds(limit: Int = 8): Flow<List<String>> =
+        combine(
+            db.historyDao().observeAll(),
+            db.historyDao().observeAllLoggedExercises(),
+            db.routineDao().observeAllTemplateExercises(),
+        ) { logs, logged, template ->
+            val logOrder = logs.mapIndexed { idx, l -> l.id to idx }.toMap()
+            val fromHistory = logged
+                .sortedBy { logOrder[it.historyLogId] ?: Int.MAX_VALUE }
+                .map { it.exerciseId }
+            val fallback = template.map { it.exerciseId }
+            (fromHistory + fallback).distinct().take(limit)
+        }
+
+    fun observeRoutinesWithDays(): Flow<List<RoutineWithDays>> =
+        combine(
+            db.routineDao().observeRoutines(),
+            db.routineDao().observeAllDays(),
+            db.routineDao().observeAllTemplateExercises(),
+            db.routineDao().observeAllTemplateSets(),
+        ) { routines, days, exercises, sets ->
+            val setsByEx = sets.groupBy { it.templateExerciseId }
+            val exByDay = exercises.groupBy { it.workoutDayId }
+            val daysByRoutine = days.groupBy { it.routineId }
+
+            routines.map { routine ->
+                val dayModels = (daysByRoutine[routine.id] ?: emptyList())
+                    .sortedBy { it.sortOrder }
+                    .map { d ->
+                        val exModels = (exByDay[d.id] ?: emptyList())
+                            .sortedBy { it.sortOrder }
+                            .map { ex ->
+                                TemplateExerciseWithSets(
+                                    entity = ex,
+                                    sets = (setsByEx[ex.id] ?: emptyList()).sortedBy { it.sortOrder },
+                                )
+                            }
+                        WorkoutDayWithExercises(day = d, exercises = exModels)
+                    }
+                RoutineWithDays(routine = routine, days = dayModels)
+            }
+        }
+
+    suspend fun createRoutine(
+        name: String,
+        firstDayName: String?,
+        makeDefault: Boolean,
+    ): String = withContext(Dispatchers.IO) {
+        val id = "r_${UUID.randomUUID().toString().take(8)}"
+        db.routineDao().upsertRoutine(
+            RoutineEntity(id = id, name = name.trim(), isDefault = false),
+        )
+        if (makeDefault) db.routineDao().setDefaultRoutine(id)
+        if (!firstDayName.isNullOrBlank()) {
+            db.routineDao().upsertDay(
+                WorkoutDayEntity(
+                    id = "d_${UUID.randomUUID().toString().take(8)}",
+                    routineId = id,
+                    name = firstDayName.trim(),
+                    sortOrder = 0,
+                ),
+            )
+        }
+        id
+    }
+
+    suspend fun renameRoutine(routineId: String, name: String) = withContext(Dispatchers.IO) {
+        db.routineDao().renameRoutine(routineId, name.trim())
+    }
+
+    suspend fun setDefaultRoutine(routineId: String) = withContext(Dispatchers.IO) {
+        db.routineDao().setDefaultRoutine(routineId)
+    }
+
+    suspend fun clearDefaultRoutine(routineId: String) = withContext(Dispatchers.IO) {
+        db.routineDao().clearDefaultRoutine(routineId)
+    }
+
+    suspend fun deleteRoutine(routineId: String) = withContext(Dispatchers.IO) {
+        db.routineDao().deleteRoutine(routineId)
+    }
+
+    suspend fun deleteWorkoutDay(dayId: String) = withContext(Dispatchers.IO) {
+        db.routineDao().deleteDay(dayId)
+    }
+
+    suspend fun saveWorkoutDay(
+        routineId: String,
+        existingDayId: String?,
+        dayName: String,
+        sortOrder: Int,
+        exercises: List<ParsedExercise>,
+    ): String = withContext(Dispatchers.IO) {
+        // Ensure any custom imported exercises exist in the local catalog table.
+        exercises.filter { it.isNewCustom }.forEach { ex ->
+            db.exerciseDao().upsert(
+                ExerciseEntity(
+                    id = ex.exerciseId,
+                    artKey = null,
+                    name = ex.displayName,
+                    equipment = "Custom",
+                    muscleGroup = "Core",
+                    defaultWeightKg = ex.sets.firstOrNull()?.weightKg,
+                    primaryMusclesJson = "[]",
+                    secondaryMusclesJson = "[]",
+                    cuesJson = "[\"Custom exercise added from workout builder.\"]",
+                    isCustom = true,
+                ),
+            )
+        }
+
+        val dayId = existingDayId ?: "d_${UUID.randomUUID().toString().take(8)}"
+        val dayEntity = WorkoutDayEntity(
+            id = dayId,
+            routineId = routineId,
+            name = dayName.trim(),
+            sortOrder = sortOrder,
+        )
+        val exEntities = mutableListOf<TemplateExerciseEntity>()
+        val setEntities = mutableListOf<TemplateSetEntity>()
+        exercises.forEachIndexed { ei, ex ->
+            val teId = "te_${UUID.randomUUID().toString().take(8)}"
+            exEntities.add(
+                TemplateExerciseEntity(
+                    id = teId,
+                    workoutDayId = dayId,
+                    exerciseId = ex.exerciseId,
+                    note = ex.note,
+                    sortOrder = ei,
+                ),
+            )
+            ex.sets.forEachIndexed { si, s ->
+                setEntities.add(
+                    TemplateSetEntity(
+                        id = "ts_${UUID.randomUUID().toString().take(8)}",
+                        templateExerciseId = teId,
+                        reps = s.reps.coerceAtLeast(1),
+                        weightKg = s.weightKg,
+                        sortOrder = si,
+                    ),
+                )
+            }
+        }
+        db.routineDao().replaceDayContent(dayEntity, exEntities, setEntities)
+        dayId
+    }
+
+    suspend fun importParsedRoutine(
+        parsed: ParsedRoutine,
+        makeDefault: Boolean,
+    ): String = withContext(Dispatchers.IO) {
+        val routineId = createRoutine(
+            name = parsed.name,
+            firstDayName = null,
+            makeDefault = makeDefault,
+        )
+        parsed.days.forEachIndexed { idx, day ->
+            saveWorkoutDay(
+                routineId = routineId,
+                existingDayId = null,
+                dayName = day.name,
+                sortOrder = idx,
+                exercises = day.exercises,
+            )
+        }
+        routineId
+    }
+
+    suspend fun importParsedWorkoutIntoRoutine(
+        routineId: String,
+        parsed: ParsedWorkoutDay,
+        sortOrder: Int,
+    ): String = saveWorkoutDay(
+        routineId = routineId,
+        existingDayId = null,
+        dayName = parsed.name,
+        sortOrder = sortOrder,
+        exercises = parsed.exercises,
+    )
+
+    suspend fun saveOnboardingMeasurements(
+        weightKg: Double?,
+        heightCm: Double?,
+    ) = withContext(Dispatchers.IO) {
+        if (weightKg == null && heightCm == null) return@withContext
+        val todayIso = LocalDate.now().toString()
+        db.bodyMeasurementDao().upsert(
+            BodyMeasurementEntity(
+                dateIso = todayIso,
+                weightKg = weightKg,
+                heightCm = heightCm,
+            ),
+        )
+    }
+}

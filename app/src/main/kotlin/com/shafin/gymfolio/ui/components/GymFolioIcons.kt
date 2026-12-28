@@ -183,4 +183,106 @@ object GymFolioIcons {
             }
         }
     }
+
+    val Pen: ImageVector by lazy {
+        strokeIcon("Pen") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 20f); horizontalLineTo(21f)
+                moveTo(16.5f, 3.5f)
+                curveTo(17.33f, 2.67f, 18.67f, 2.67f, 19.5f, 3.5f)
+                curveTo(20.33f, 4.33f, 20.33f, 5.67f, 19.5f, 6.5f)
+                lineTo(7f, 19f)
+                lineTo(3f, 20f)
+                lineTo(4f, 16f)
+                close()
+            }
+        }
+    }
+
+    val Plus: ImageVector by lazy {
+        strokeIcon("Plus") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(12f, 5f); verticalLineTo(19f)
+                moveTo(5f, 12f); horizontalLineTo(19f)
+            }
+        }
+    }
+
+    val Minus: ImageVector by lazy {
+        strokeIcon("Minus") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(6f, 12f); horizontalLineTo(18f)
+            }
+        }
+    }
+
+    val Close: ImageVector by lazy {
+        strokeIcon("Close") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(18f, 6f); lineTo(6f, 18f)
+                moveTo(6f, 6f); lineTo(18f, 18f)
+            }
+        }
+    }
+
+    val Search: ImageVector by lazy {
+        strokeIcon("Search") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(11f, 4f)
+                curveTo(14.87f, 4f, 18f, 7.13f, 18f, 11f)
+                curveTo(18f, 14.87f, 14.87f, 18f, 11f, 18f)
+                curveTo(7.13f, 18f, 4f, 14.87f, 4f, 11f)
+                curveTo(4f, 7.13f, 7.13f, 4f, 11f, 4f)
+                close()
+                moveTo(20f, 20f); lineTo(16.2f, 16.2f)
+            }
+        }
+    }
+
+    val Upload: ImageVector by lazy {
+        strokeIcon("Upload") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 15f); verticalLineTo(4f)
+                moveTo(7.5f, 8.5f); lineTo(12f, 4f); lineTo(16.5f, 8.5f)
+                moveTo(4f, 16f); verticalLineTo(19f)
+                curveTo(4f, 19.55f, 4.45f, 20f, 5f, 20f)
+                horizontalLineTo(19f)
+                curveTo(19.55f, 20f, 20f, 19.55f, 20f, 19f)
+                verticalLineTo(16f)
+            }
+        }
+    }
 }

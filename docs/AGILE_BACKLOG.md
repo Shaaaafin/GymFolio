@@ -45,7 +45,7 @@
 
 ---
 
-### Sprint 2 — Onboarding, Plans, Rotation Queue & Importers *(NEXT)*
+### Sprint 2 — Onboarding, Plans, Rotation Queue & Importers *(COMPLETED)*
 **Goal:** Fresh install flows cleanly into custom plan creation and importing Shafin's GymMane `.json` or AI `.md` workouts.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|
@@ -57,7 +57,7 @@
 
 ---
 
-### Sprint 3 — Active Workout, Stopwatch, Draft Recovery & Ongoing Notification
+### Sprint 3 — Active Workout, Stopwatch, Draft Recovery & Ongoing Notification *(NEXT)*
 **Goal:** Sweat-proof, crash-proof workout logging with zero lost sets.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|

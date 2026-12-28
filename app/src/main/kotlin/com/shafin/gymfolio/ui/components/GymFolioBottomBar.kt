@@ -1,10 +1,13 @@
 package com.shafin.gymfolio.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,12 +39,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
 
 enum class MainTab(val label: String, val icon: ImageVector) {
@@ -68,6 +74,11 @@ fun GymFolioBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val palette = GymFolioThemeDefaults.palette
+    val centerSpacerWidth by animateDpAsState(
+        targetValue = if (hasActiveDraft) 112.dp else 72.dp,
+        animationSpec = GymFolioMotion.SpringSnappyDp,
+        label = "centerSpacerWidth",
+    )
 
     Box(
         modifier = modifier
@@ -85,7 +96,7 @@ fun GymFolioBottomBar(
         ) {
             TabItem(MainTab.HOME, currentTab == MainTab.HOME, Modifier.weight(1f)) { onSelectTab(MainTab.HOME) }
             TabItem(MainTab.PLANS, currentTab == MainTab.PLANS, Modifier.weight(1f)) { onSelectTab(MainTab.PLANS) }
-            Spacer(modifier = Modifier.width(if (hasActiveDraft) 112.dp else 72.dp))
+            Spacer(modifier = Modifier.width(centerSpacerWidth))
             TabItem(MainTab.STATS, currentTab == MainTab.STATS, Modifier.weight(1f)) { onSelectTab(MainTab.STATS) }
             TabItem(MainTab.EXERCISES, currentTab == MainTab.EXERCISES, Modifier.weight(1f)) { onSelectTab(MainTab.EXERCISES) }
         }
@@ -107,17 +118,32 @@ fun GymFolioBottomBar(
 
         // Raised center Start circle or slash-split Resume / End capsule (half above top edge)
         if (!hasActiveDraft) {
+            val discInteraction = remember { MutableInteractionSource() }
+            val discPressed by discInteraction.collectIsPressedAsState()
+            val discScale by animateFloatAsState(
+                targetValue = if (discPressed) 0.93f else 1f,
+                animationSpec = GymFolioMotion.SpringSnappyFloat,
+                label = "startDiscScale",
+            )
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (-29).dp)
                     .zIndex(2f)
+                    .graphicsLayer {
+                        scaleX = discScale
+                        scaleY = discScale
+                    }
                     .size(58.dp)
                     .shadow(elevation = 10.dp, shape = CircleShape)
                     .clip(CircleShape)
                     .background(palette.accent)
                     .border(width = 3.5.dp, color = palette.barBackground, shape = CircleShape)
-                    .clickable(onClick = onStartClick),
+                    .clickable(
+                        interactionSource = discInteraction,
+                        indication = null,
+                        onClick = onStartClick,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

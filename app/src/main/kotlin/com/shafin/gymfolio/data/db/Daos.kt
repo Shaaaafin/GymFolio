@@ -15,6 +15,15 @@ interface RoutineDao {
     @Query("SELECT * FROM workout_days WHERE routineId = :routineId ORDER BY sortOrder ASC")
     fun observeDays(routineId: String): Flow<List<WorkoutDayEntity>>
 
+    @Query("SELECT * FROM workout_days ORDER BY sortOrder ASC")
+    fun observeAllDays(): Flow<List<WorkoutDayEntity>>
+
+    @Query("SELECT * FROM template_exercises ORDER BY sortOrder ASC")
+    fun observeAllTemplateExercises(): Flow<List<TemplateExerciseEntity>>
+
+    @Query("SELECT * FROM template_sets ORDER BY sortOrder ASC")
+    fun observeAllTemplateSets(): Flow<List<TemplateSetEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRoutine(routine: RoutineEntity)
 
@@ -26,6 +35,30 @@ interface RoutineDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTemplateSets(items: List<TemplateSetEntity>)
+
+    @Query("UPDATE routines SET name = :name WHERE id = :routineId")
+    suspend fun renameRoutine(routineId: String, name: String)
+
+    @Query("UPDATE routines SET lastCompletedDayId = :dayId WHERE id = :routineId")
+    suspend fun updateLastCompletedDay(routineId: String, dayId: String)
+
+    @Query("DELETE FROM template_exercises WHERE workoutDayId = :dayId")
+    suspend fun deleteTemplateExercisesForDay(dayId: String)
+
+    @Query("DELETE FROM workout_days WHERE id = :dayId")
+    suspend fun deleteDay(dayId: String)
+
+    @Transaction
+    suspend fun replaceDayContent(
+        day: WorkoutDayEntity,
+        exercises: List<TemplateExerciseEntity>,
+        sets: List<TemplateSetEntity>,
+    ) {
+        upsertDay(day)
+        deleteTemplateExercisesForDay(day.id)
+        if (exercises.isNotEmpty()) upsertTemplateExercises(exercises)
+        if (sets.isNotEmpty()) upsertTemplateSets(sets)
+    }
 
     @Query("UPDATE routines SET isDefault = CASE WHEN id = :routineId THEN 1 ELSE 0 END")
     suspend fun setDefaultRoutine(routineId: String)
@@ -59,6 +92,12 @@ interface ExerciseDao {
 interface HistoryDao {
     @Query("SELECT * FROM history_logs ORDER BY dateIso DESC, timestampMs DESC")
     fun observeAll(): Flow<List<HistoryLogEntity>>
+
+    @Query("SELECT * FROM logged_exercises ORDER BY sortOrder ASC")
+    fun observeAllLoggedExercises(): Flow<List<LoggedExerciseEntity>>
+
+    @Query("SELECT * FROM logged_sets ORDER BY sortOrder ASC")
+    fun observeAllLoggedSets(): Flow<List<LoggedSetEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLog(log: HistoryLogEntity)

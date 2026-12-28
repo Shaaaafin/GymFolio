@@ -11,6 +11,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.lang.ref.WeakReference
 import java.util.zip.GZIPInputStream
 
 @Serializable
@@ -45,7 +46,7 @@ class AssetCatalogLoader(private val context: Context) {
     private var cachedExercises: List<BundledExercise>? = null
 
     @Volatile
-    private var cachedAnimsRoot: JsonObject? = null
+    private var cachedAnimsRoot: WeakReference<JsonObject>? = null
 
     suspend fun loadExercises(): List<BundledExercise> = withContext(Dispatchers.IO) {
         cachedExercises?.let { return@withContext it }
@@ -59,11 +60,11 @@ class AssetCatalogLoader(private val context: Context) {
 
     suspend fun loadAnimation(artKey: String): ExerciseAnimData? = withContext(Dispatchers.IO) {
         animCache.get(artKey)?.let { return@withContext it }
-        val root = cachedAnimsRoot ?: run {
+        val root = cachedAnimsRoot?.get() ?: run {
             val raw = GZIPInputStream(context.assets.open("hybrid_anims.json.gz"))
                 .bufferedReader()
                 .use { it.readText() }
-            json.parseToJsonElement(raw).jsonObject.also { cachedAnimsRoot = it }
+            json.parseToJsonElement(raw).jsonObject.also { cachedAnimsRoot = WeakReference(it) }
         }
         val obj = root[artKey]?.jsonObject ?: return@withContext null
         val type = obj["t"]?.jsonPrimitive?.content ?: return@withContext null
