@@ -15,3 +15,9 @@
 local.properties
 /.kotlin
 build/
+
+# Local release signing secrets (never commit)
+*.jks
+*.keystore
+keystore.properties
+/keystore/
