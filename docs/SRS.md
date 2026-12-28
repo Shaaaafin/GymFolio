@@ -64,11 +64,15 @@
   - Live elapsed stopwatch sits underneath the capsule.
   - Persistent silent ongoing Android notification (native `Chronometer`) + Live Update chip when backgrounded/minimized.
 
-### FR-3: Home Screen
-- Editorial greeting: current day & date, `Welcome, <Name>`, quiet motivational line.
-- Today-centered 21-day horizontal scrollable date strip showing past logged workouts/activities, today, and future rest placeholders (no `"Past"` / `"Upcoming"` labels).
-- `Up next` card showing current rotation position, workout name, exercise/set counts, mini muscle heatmap preview, and `Start`.
-- Last 7 days muscle summary card + key body metric tiles with sparklines.
+### FR-3: Home Screen (Google Material 3 Calm Layout)
+- **Canvas-merged utility bar:** `26dp` GymFolio logo + uppercase date eyebrow (e.g. `SUN · DEC 27`) on the left, borderless Settings icon (and live stopwatch resume chip when a workout is minimized) on the right — no double app-title header.
+- **Airy editorial greeting:** `Welcome, <Name>` (falling back to **`Welcome stranger`** when no name is set) in Headline Medium + quiet 1-line motivational subtitle.
+- **Floating open 21-day strip:** Google Calendar-style borderless day rail placed directly on the canvas (no outer card box), 3-letter weekday labels, circular date badges, and tiny dot + muted short workout name beneath logged days (no `"Past"` / `"Upcoming"` labels, no redundant `▶` pill on Today).
+- **Single Hero `Up next` card (`28dp` tonal surface):** Rotation pill (`UP NEXT · X OF Y`) + plan name, workout title, exercise/set counts, chevron, and up to 3 tonal exercise preview chips (`+N` overflow). No duplicate `Start` pill button or duplicate body silhouette — tapping opens the muscle/exercise preview sheet (which includes `Start <Day>`), while the raised center `Start` disc remains the sole primary accent CTA.
+- **Balanced 2-tile Glance row:**
+  - **`This week`** (`24dp` tonal card → Stats: Muscles): logged 7-day set count + the single compact muscle heatmap silhouette on Home.
+  - **`Body`** (`24dp` tonal card → Stats: Body): current weight (`kg`), delta, `+` quick-log icon button, and 1-line auto body-composition summary (`Est. ~XX% BF · BMI XX.X`).
+- Brief celebration banner after completing a workout (time, sets, volume, PRs).
 - Intentional empty state on fresh install with clear primary CTAs.
 
 ### FR-4: Plans, Rotation Queue & Importers

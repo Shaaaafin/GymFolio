@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GymFolio — Material 3 (Google Design Edition)</title>
+  <title>GymFolio</title>
   <!--
     Third-party artwork attributions:
 
@@ -342,145 +342,80 @@
     #phone-shell[data-art-theme="light"] .og-art-ek [fill="#000000"] {
       fill: #000000;
     }
+    /* App-only responsive viewport stage */
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: #09090b;
+    }
+    .app-stage {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      box-sizing: border-box;
+      background: #09090b;
+    }
+    #phone-shell {
+      width: 100%;
+      max-width: 402px;
+      height: min(844px, calc(100dvh - 32px));
+      border-radius: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.48);
+    }
+    @media (max-width: 519px) {
+      .app-stage {
+        padding: 0;
+      }
+      #phone-shell {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+      }
+    }
   </style>
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
-  <div class="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
-    <!-- Outer Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-[var(--border)]">
-      <div>
-        <h1 class="text-lg font-semibold tracking-tight text-[var(--foreground)]">GymFolio — Material 3 (Google Design Edition)</h1>
-        <p class="text-xs text-[var(--muted-foreground)]">Dynamic Color (Material You) · Pure Black / Tonal Dark · Live Update Chip · Optional Rest Timer · Undo Snackbar · Smart Search &amp; Widget Preview</p>
-      </div>
-      <span class="inline-flex items-center self-start sm:self-auto gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)]">
-        <span class="w-1.5 h-1.5 rounded-full bg-[var(--primary)]"></span>
-        MIT MuscleMap · CC BY-SA 4.0 · Offline
-      </span>
-    </div>
+<body class="antialiased m-0 p-0">
+  <div class="app-stage">
+    <div
+      id="phone-shell"
+      data-theme="dark"
+      data-accent="lime"
+      data-art-theme="dark"
+      data-dynamic="on"
+      data-wallpaper="sage"
+      data-amoled="on"
+      class="relative overflow-hidden flex flex-col"
+      style="background: var(--og-bg); color: var(--og-label);"
+    >
+      <!-- Elevated Top Bar (hidden on Fresh Install onboarding) -->
+      <header id="og-topbar" class="shrink-0 relative" style="background: var(--og-bg);"></header>
 
-    <!-- Outer Controls Bar -->
-    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-medium text-[var(--muted-foreground)]">Theme</span>
-          <div class="inline-flex rounded-lg border border-[var(--border)] overflow-hidden">
-            <button data-theme-btn="dark" class="px-2.5 py-1 text-xs font-medium cursor-pointer">AMOLED Dark</button>
-            <button data-theme-btn="light" class="px-2.5 py-1 text-xs font-medium cursor-pointer border-l border-[var(--border)]">Light</button>
-          </div>
-        </div>
+      <!-- Scrollable Content (supports horizontal swipe gestures on Stats) -->
+      <main id="og-content" class="og-scroll flex-1 overflow-y-auto px-4 pt-2 pb-12 space-y-4" style="touch-action: pan-y;"></main>
 
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-medium text-[var(--muted-foreground)]">Heatmap</span>
-          <div class="inline-flex rounded-lg border border-[var(--border)] overflow-hidden">
-            <button data-heat-btn="red" class="px-2.5 py-1 text-xs font-medium cursor-pointer">Red Heat</button>
-            <button data-heat-btn="accent" class="px-2.5 py-1 text-xs font-medium cursor-pointer border-l border-[var(--border)]">Accent</button>
-          </div>
-        </div>
+      <!-- Pinned Active Workout Footer -->
+      <div id="og-active-footer" class="hidden shrink-0 px-4 py-3" style="background: var(--og-bg-el); border-top: 0.5px solid var(--og-sep);"></div>
 
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-medium text-[var(--muted-foreground)]">Body</span>
-          <div class="inline-flex rounded-lg border border-[var(--border)] overflow-hidden">
-            <button data-body-btn="male" class="px-2.5 py-1 text-xs font-medium cursor-pointer">Male</button>
-            <button data-body-btn="female" class="px-2.5 py-1 text-xs font-medium cursor-pointer border-l border-[var(--border)]">Female</button>
-          </div>
-        </div>
+      <!-- Docked 4-Tab Navbar + Raised Center Start Circle / Split Resume-End Capsule -->
+      <nav id="og-navbar" class="shrink-0 grid grid-cols-5 h-[68px] px-1 pb-2 items-end" style="background: var(--og-bg-el); border-top: 0.5px solid var(--og-sep);"></nav>
 
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-xs font-medium text-[var(--muted-foreground)] mr-0.5">Accent</span>
-          <button data-acc-btn="lime" class="w-6 h-6 rounded-full cursor-pointer border-2" style="background:#a3e635" title="openGym Lime"></button>
-          <button data-acc-btn="green" class="w-6 h-6 rounded-full cursor-pointer border-2" style="background:#30d158" title="Classic Green"></button>
-          <button data-acc-btn="blue" class="w-6 h-6 rounded-full cursor-pointer border-2" style="background:#0a84ff" title="Blue"></button>
-          <button data-acc-btn="orange" class="w-6 h-6 rounded-full cursor-pointer border-2" style="background:#ff9f0a" title="Orange"></button>
-          <button data-acc-btn="purple" class="w-6 h-6 rounded-full cursor-pointer border-2" style="background:#bf5af2" title="Purple"></button>
-        </div>
+      <!-- Full-Screen Zoomable Muscle Heatmap Overlay (below z-30 modal sheet so tapping a muscle opens its breakdown on top) -->
+      <div id="og-fsmap-overlay" class="hidden absolute inset-0 z-25 flex flex-col" style="background: var(--og-bg); color: var(--og-label);"></div>
 
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-xs font-medium text-[var(--muted-foreground)] mr-0.5">Wallpaper</span>
-          <button data-wp-btn="sage" class="px-2 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#b7d39c"></span>Pixel Sage</button>
-          <button data-wp-btn="ocean" class="px-2 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#9ecaff"></span>Ocean</button>
-          <button data-wp-btn="sunset" class="px-2 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#ffb599"></span>Sunset</button>
-          <button data-wp-btn="lavender" class="px-2 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:#d3bcff"></span>Lavender</button>
-        </div>
+      <!-- Modal / Bottom Sheet Host -->
+      <div id="og-modal-backdrop" class="hidden absolute inset-0 z-30 flex flex-col justify-end" style="background: rgba(0,0,0,0.62);">
+        <div id="og-modal-panel" class="w-full max-h-[89%] rounded-t-[22px] flex flex-col overflow-hidden" style="background: var(--og-surface); color: var(--og-label); border-top: 0.5px solid var(--og-sep);"></div>
       </div>
 
-      <!-- Quick Jump Bar -->
-      <div class="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-[var(--border)]">
-        <span class="text-xs font-medium text-[var(--muted-foreground)] mr-1 shrink-0">Jump:</span>
-        <button data-jump="home" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Home</button>
-        <button data-jump="plans" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Plans</button>
-        <button data-jump="active" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Active + Timer</button>
-        <button data-jump="exercises" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Exercises</button>
-        <button data-jump="stats-progress" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Stats: Progress</button>
-        <button data-jump="stats-muscles" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Stats: Muscles</button>
-        <button data-jump="stats-body" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Stats: Body</button>
-        <button data-jump="stats-history" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Stats: History</button>
-        <button data-jump="onboarding" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Fresh Install</button>
-        <button data-jump="widget" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Widget</button>
-        <button data-jump="toggle-empty" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">Empty State</button>
-        <button data-jump="ai-export" class="shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border border-[var(--border)] cursor-pointer">AI Export .md</button>
-      </div>
-    </div>
-
-    <!-- Mobile Phone Frame -->
-    <div class="flex justify-center">
-      <div
-        id="phone-shell"
-        data-theme="dark"
-        data-accent="lime"
-        data-art-theme="dark"
-        data-dynamic="on"
-        data-wallpaper="sage"
-        data-amoled="on"
-        class="relative w-full max-w-[398px] rounded-[30px] border border-[var(--border)] overflow-hidden flex flex-col"
-        style="background: var(--og-bg); color: var(--og-label); height: 816px;"
-      >
-        <!-- Status Bar with Android 16 Live Update Workout Chip -->
-        <div class="flex items-center justify-between px-5 pt-2.5 pb-1 text-xs shrink-0" style="background: var(--og-bg-el); color: var(--og-label-2);">
-          <div class="flex items-center gap-2">
-            <span class="font-semibold tabular-nums">20:30</span>
-            <button id="og-live-chip" data-action="resume-draft" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums cursor-pointer" style="background: var(--og-acc); color: var(--og-on-acc);" aria-label="Resume ongoing workout">
-              <span class="w-1.5 h-1.5 rounded-full" style="background: currentColor;"></span>
-              <span id="og-chip-timer">00:00</span>
-            </button>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-medium">Offline</span>
-            <svg width="16" height="12" viewBox="0 0 16 12" fill="none">
-              <rect x="0.5" y="1" width="13" height="10" rx="2" stroke="currentColor" stroke-width="1.2"/>
-              <rect x="2.5" y="3" width="8" height="6" rx="1" fill="currentColor"/>
-              <rect x="14.2" y="4" width="1.5" height="4" rx="0.5" fill="currentColor"/>
-            </svg>
-          </div>
-        </div>
-
-        <!-- Elevated Top Bar (hidden on Fresh Install onboarding) -->
-        <header id="og-topbar" class="shrink-0 relative" style="background: var(--og-bg-el);"></header>
-
-        <!-- Scrollable Content (supports horizontal swipe gestures on Stats) -->
-        <main id="og-content" class="og-scroll flex-1 overflow-y-auto px-4 pt-3.5 pb-12 space-y-3.5" style="touch-action: pan-y;"></main>
-
-        <!-- Pinned Active Workout Footer -->
-        <div id="og-active-footer" class="hidden shrink-0 px-4 py-3" style="background: var(--og-bg-el); border-top: 0.5px solid var(--og-sep);"></div>
-
-        <!-- Docked 4-Tab Navbar + Raised Center Start Circle / Split Resume-End Capsule -->
-        <nav id="og-navbar" class="shrink-0 grid grid-cols-5 h-[68px] px-1 pb-1 items-end" style="background: var(--og-bg-el); border-top: 0.5px solid var(--og-sep);"></nav>
-
-        <!-- Home Indicator -->
-        <div class="shrink-0 flex justify-center py-2" style="background: var(--og-bg-el);">
-          <div class="w-28 h-1 rounded-full" style="background: var(--og-label-3); opacity: 0.65;"></div>
-        </div>
-
-        <!-- Full-Screen Zoomable Muscle Heatmap Overlay (below z-30 modal sheet so tapping a muscle opens its breakdown on top) -->
-        <div id="og-fsmap-overlay" class="hidden absolute inset-0 z-25 flex flex-col" style="background: var(--og-bg); color: var(--og-label);"></div>
-
-        <!-- Modal / Bottom Sheet Host -->
-        <div id="og-modal-backdrop" class="hidden absolute inset-0 z-30 flex flex-col justify-end" style="background: rgba(0,0,0,0.62);">
-          <div id="og-modal-panel" class="w-full max-h-[89%] rounded-t-[22px] flex flex-col overflow-hidden" style="background: var(--og-surface); color: var(--og-label); border-top: 0.5px solid var(--og-sep);"></div>
-        </div>
-
-        <!-- Toast -->
-        <div id="og-toast" class="hidden absolute bottom-[88px] left-4 right-4 z-40 px-4 py-2.5 rounded-xl text-xs font-medium text-center" style="background: var(--og-surface-2); color: var(--og-label); border: 0.5px solid var(--og-sep);"></div>
-      </div>
+      <!-- Toast -->
+      <div id="og-toast" class="hidden absolute bottom-[88px] left-4 right-4 z-40 px-4 py-2.5 rounded-xl text-xs font-medium text-center" style="background: var(--og-surface-2); color: var(--og-label); border: 0.5px solid var(--og-sep);"></div>
     </div>
   </div>
 
@@ -699,7 +634,7 @@ Example:
         progExpandedExId: 'bench',
         progressMetric: 'weight',
         screen: 'tab',           // 'tab' | 'active' | 'onboarding'
-        profile: { name: 'Shafin', age: 24 },
+        profile: { name: '', age: 24 },
         activeExFocus: 'all',
         activeMenuOpen: false,
         heatmapExpanded: true,
@@ -1732,6 +1667,13 @@ Example:
           return;
         }
         el.classList.remove('hidden');
+        el.style.background = (state.screen === 'tab' && state.tab === 'home') ? 'var(--og-bg)' : 'var(--og-bg-el)';
+
+        const liveChipHtml = `
+          <button id="og-live-chip" data-action="resume-draft" class="${state.activeDraft && state.screen !== 'active' ? '' : 'hidden'} inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums cursor-pointer" style="background: var(--og-acc); color: var(--og-on-acc);" aria-label="Resume ongoing workout">
+            <span class="w-1.5 h-1.5 rounded-full" style="background: currentColor;"></span>
+            <span id="og-chip-timer">${state.activeDraft ? fmtElapsed(getElapsedSec()) : '00:00'}</span>
+          </button>`;
 
         if (state.screen === 'active' && state.activeDraft) {
           const total = state.activeDraft.exercises.reduce((a, e) => a + e.sets.length, 0);
@@ -1778,12 +1720,15 @@ Example:
 
         if (state.tab === 'home') {
           el.innerHTML = `
-            <div class="px-4 pt-2 pb-2.5 flex items-center justify-between gap-2.5">
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background: var(--og-surface-2);">${ICON.brand}</div>
-                <div class="text-lg font-semibold tracking-tight leading-none truncate">GymFolio</div>
+            <div class="px-4 pt-4 pb-1 flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-[26px] h-[26px] flex items-center justify-center shrink-0">${ICON.brand}</div>
+                <span class="text-[11.5px] font-medium uppercase tracking-wider truncate" style="color: var(--og-label-2);">Sun · Dec 27</span>
               </div>
-              <button data-action="open-settings" class="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer" style="background: var(--og-surface-2); color: var(--og-label); border: 0.5px solid var(--og-sep);" aria-label="Settings">${ICON.gear}</button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${liveChipHtml}
+                <button data-action="open-settings" class="w-10 h-10 -mr-1.5 rounded-full flex items-center justify-center cursor-pointer" style="background: transparent; color: var(--og-label-2);" aria-label="Settings">${ICON.gear}</button>
+              </div>
             </div>
           `;
           return;
@@ -1800,7 +1745,7 @@ Example:
           : '';
 
         el.innerHTML = `
-          <div class="px-4 pt-2 pb-3 flex items-center justify-between gap-2.5">
+          <div class="px-4 pt-3 pb-3 flex items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5 min-w-0">
               <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style="background: var(--og-acc-soft); color: var(--og-acc-ink); border: 0.5px solid var(--og-sep);">${headerMeta.icon}</div>
               <div class="min-w-0">
@@ -1811,7 +1756,8 @@ Example:
                 </div>
               </div>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${liveChipHtml}
               ${rightAction}
               <button data-action="open-settings" class="w-9 h-9 rounded-full flex items-center justify-center cursor-pointer" style="background: var(--og-surface-2); color: var(--og-label); border: 0.5px solid var(--og-sep);" aria-label="Settings">${ICON.gear}</button>
             </div>
@@ -1823,16 +1769,15 @@ Example:
         const def = getDefaultRoutine();
         const nextInfo = getNextWorkoutDay(def);
         const nextDay = nextInfo.day;
-        const prevDay = nextInfo.prevDay;
-        const nextStats = nextDay ? computeMuscleStats(nextDay.exercises) : null;
         const nextSets = nextDay ? nextDay.exercises.reduce((a, e) => a + e.sets.length, 0) : 0;
 
-        // Editorial Home Welcome Header (Day & Date, Welcome, subtle motivational line)
+        // Band 1: Airy Material 3 Editorial Greeting
+        const displayName = (state.profile.name || '').trim();
+        const greetingText = displayName ? `Welcome, ${displayName}` : 'Welcome stranger';
         const greetingHtml = `
-          <section class="px-0.5 pt-0.5 pb-1">
-            <div class="text-xs font-medium uppercase tracking-wider" style="color: var(--og-label-3);">Sunday, Dec 27</div>
-            <div class="text-xl font-semibold tracking-tight leading-snug mt-0.5">Welcome${state.profile.name ? `, ${state.profile.name}` : ''}</div>
-            <div class="text-xs leading-relaxed mt-0.5" style="color: var(--og-label-2);">Small steps every session build lasting strength.</div>
+          <section class="px-0.5 pt-0.5">
+            <div class="text-[26px] font-semibold tracking-[-0.025em] leading-tight">${escapeAttr(greetingText)}</div>
+            <div class="text-[13px] mt-1" style="color: var(--og-label-2);">Small steps build lasting strength.</div>
           </section>
         `;
 
@@ -1858,6 +1803,8 @@ Example:
           </section>
         ` : '';
 
+        // Band 2: Floating Open Day Strip (Google Calendar style, directly on canvas)
+        const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         const todayDate = new Date('2026-12-27T12:00:00');
         const toIso = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
         const cells = [];
@@ -1865,44 +1812,64 @@ Example:
           const dt = new Date(todayDate.getTime()); dt.setDate(todayDate.getDate() + offset);
           const iso = toIso(dt);
           const isToday = offset === 0, isFuture = offset > 0;
-          const mon = isToday ? 'TODAY' : MONTH_SHORT[dt.getMonth()];
+          const wk = DAY_SHORT[dt.getDay()];
           const num = dt.getDate();
           const dayLogs = state.history.filter(h => h.date === iso);
           const primaryLog = dayLogs.find(h => h.kind !== 'activity') || dayLogs[0] || null;
+          const dotColor = primaryLog && primaryLog.kind === 'activity' ? 'var(--cyan)' : 'var(--og-acc)';
+
           if (isToday) {
-            cells.push(primaryLog ? `
-              <button id="og-day-today" data-action="history-detail" data-hid="${primaryLog.id}" class="w-[64px] shrink-0 rounded-2xl px-1.5 py-2 flex flex-col items-center gap-1 cursor-pointer" style="background: var(--og-surface-2); border: 1.5px solid var(--og-acc);">
-                <span class="text-xs font-semibold leading-none" style="color: var(--og-acc-ink);">${mon}</span>
-                <span class="text-lg font-semibold tabular-nums leading-tight">${num}</span>
-                <span class="w-full px-1 py-0.5 rounded-md text-xs font-semibold truncate" style="background: var(--og-acc); color: var(--og-on-acc);">✓ ${shortDayName(primaryLog.dayName)}</span>
-              </button>
-            ` : `
-              <button id="og-day-today" data-action="play-next" class="w-[64px] shrink-0 rounded-2xl px-1.5 py-2 flex flex-col items-center gap-1 cursor-pointer" style="background: var(--og-surface-2); border: 1.5px solid var(--og-acc);">
-                <span class="text-xs font-semibold leading-none" style="color: var(--og-acc-ink);">${mon}</span>
-                <span class="text-lg font-semibold tabular-nums leading-tight">${num}</span>
-                <span class="w-full px-1 py-0.5 rounded-md text-xs font-semibold truncate" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">▶ ${nextDay ? shortDayName(nextDay.name) : 'Pick'}</span>
+            const circleStyle = primaryLog
+              ? 'background: var(--og-acc); color: var(--og-on-acc); font-weight: 600;'
+              : 'background: var(--og-acc-soft); color: var(--og-acc-ink); border: 1.5px solid var(--og-acc); font-weight: 600;';
+            const subHtml = primaryLog
+              ? `<span class="w-1 h-1 rounded-full" style="background: ${dotColor};"></span><span class="text-[10.5px] leading-none truncate max-w-[48px]" style="color: var(--og-label-2);">${shortDayName(primaryLog.dayName)}</span>`
+              : `<span class="w-1 h-1 rounded-full" style="background: var(--og-acc);"></span>`;
+            cells.push(`
+              <button id="og-day-today" data-action="${primaryLog ? 'history-detail' : 'play-next'}" ${primaryLog ? `data-hid="${primaryLog.id}"` : ''} class="w-[52px] shrink-0 flex flex-col items-center gap-1 py-1 cursor-pointer">
+                <span class="text-[11px] font-semibold leading-none" style="color: var(--og-acc-ink);">${wk}</span>
+                <span class="w-9 h-9 rounded-full flex items-center justify-center text-sm tabular-nums" style="${circleStyle}">${num}</span>
+                <span class="min-h-[20px] flex flex-col items-center justify-start gap-0.5">${subHtml}</span>
               </button>
             `);
           } else if (isFuture) {
-            cells.push(`<div class="w-[64px] shrink-0 rounded-2xl px-1.5 py-2 flex flex-col items-center gap-1" style="background: var(--og-surface-2); opacity: 0.52;"><span class="text-xs leading-none" style="color: var(--og-label-3);">${mon}</span><span class="text-base font-medium tabular-nums leading-tight" style="color: var(--og-label-2);">${num}</span><span class="text-xs leading-none" style="color: var(--og-label-3);">·</span></div>`);
+            cells.push(`
+              <div class="w-[52px] shrink-0 flex flex-col items-center gap-1 py-1" style="opacity: 0.42;">
+                <span class="text-[11px] leading-none" style="color: var(--og-label-3);">${wk}</span>
+                <span class="w-9 h-9 rounded-full flex items-center justify-center text-sm tabular-nums" style="color: var(--og-label-3);">${num}</span>
+                <span class="min-h-[20px]"></span>
+              </div>
+            `);
           } else if (primaryLog) {
-            const badgeBg = primaryLog.kind === 'activity' ? 'var(--og-surface-3)' : 'var(--og-acc-soft)';
-            const badgeFg = primaryLog.kind === 'activity' ? 'var(--cyan)' : 'var(--og-acc-ink)';
-            cells.push(`<button data-action="history-detail" data-hid="${primaryLog.id}" class="w-[64px] shrink-0 rounded-2xl px-1.5 py-2 flex flex-col items-center gap-1 cursor-pointer" style="background: var(--og-surface-2);" title="${primaryLog.dayName} (${fmtDateFull(iso)})"><span class="text-xs leading-none" style="color: var(--og-label-2);">${mon}</span><span class="text-base font-semibold tabular-nums leading-tight">${num}</span><span class="w-full px-1 py-0.5 rounded-md text-xs font-medium truncate" style="background: ${badgeBg}; color: ${badgeFg};">${shortDayName(primaryLog.dayName)}</span></button>`);
+            cells.push(`
+              <button data-action="history-detail" data-hid="${primaryLog.id}" class="w-[52px] shrink-0 flex flex-col items-center gap-1 py-1 cursor-pointer" title="${primaryLog.dayName} (${fmtDateFull(iso)})">
+                <span class="text-[11px] leading-none" style="color: var(--og-label-3);">${wk}</span>
+                <span class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-semibold tabular-nums" style="background: var(--og-surface); color: var(--og-label);">${num}</span>
+                <span class="min-h-[20px] flex flex-col items-center justify-start gap-0.5">
+                  <span class="w-1 h-1 rounded-full" style="background: ${dotColor};"></span>
+                  <span class="text-[10.5px] leading-none truncate max-w-[48px]" style="color: var(--og-label-2);">${shortDayName(primaryLog.dayName)}</span>
+                </span>
+              </button>
+            `);
           } else {
-            cells.push(`<div class="w-[64px] shrink-0 rounded-2xl px-1.5 py-2 flex flex-col items-center gap-1" style="background: var(--og-surface-2); opacity: 0.65;"><span class="text-xs leading-none" style="color: var(--og-label-3);">${mon}</span><span class="text-base font-medium tabular-nums leading-tight" style="color: var(--og-label-2);">${num}</span><span class="text-xs leading-none" style="color: var(--og-label-3);">Rest</span></div>`);
+            cells.push(`
+              <div class="w-[52px] shrink-0 flex flex-col items-center gap-1 py-1">
+                <span class="text-[11px] leading-none" style="color: var(--og-label-3);">${wk}</span>
+                <span class="w-9 h-9 rounded-full flex items-center justify-center text-sm tabular-nums" style="color: var(--og-label-2);">${num}</span>
+                <span class="min-h-[20px]"></span>
+              </div>
+            `);
           }
         }
 
         const weekEntries = getAggregatedEntries('7d');
         const weekStats = computeMuscleStats(weekEntries);
         const weekTotalSets = weekEntries.reduce((a, e) => a + e.sets.length, 0);
-        const topWeekMuscles = Object.values(weekStats.map).filter(m => m.effective > 0).sort((a, b) => b.effective - a.effective).slice(0, 3).map(m => m.name.split(' ')[0]).join(' · ');
 
         if (!state.routines.length && !state.history.length && !state.bodyLog.length) {
           return `
             ${greetingHtml}
-            <section class="og-card p-6 text-center space-y-3">
+            <section class="og-card p-6 text-center space-y-3 rounded-[28px]">
               <div class="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">${ICON.dumbbell}</div>
               <div class="space-y-1">
                 <div class="text-base font-semibold">Start your first cycle</div>
@@ -1916,73 +1883,83 @@ Example:
           `;
         }
 
-        const latestB = state.bodyLog[state.bodyLog.length - 1] || { weight: 0, chest: 0, waist: 0, bicepL: 0, bicepR: 0 };
-        const firstB = state.bodyLog[0] || latestB;
-        const bodyTiles = [
-          { label: 'Weight', val: fmtW(latestB.weight), delta: `${latestB.weight >= firstB.weight ? '+' : ''}${fmtNum(round1(latestB.weight - firstB.weight))} kg`, series: state.bodyLog.map(b => b.weight), color: 'var(--cyan)' },
-          { label: 'Chest', val: fmtCm(latestB.chest), delta: `+${fmtNum(round1(latestB.chest - firstB.chest))} cm`, series: state.bodyLog.map(b => b.chest), color: 'var(--og-acc-ink)' },
-          { label: 'Waist', val: fmtCm(latestB.waist), delta: `${fmtNum(round1(latestB.waist - firstB.waist))} cm`, series: state.bodyLog.map(b => b.waist), color: 'var(--cyan)' },
-          { label: 'Biceps L/R', val: `${fmtNum(latestB.bicepL)}/${fmtNum(latestB.bicepR)}`, delta: 'cm', series: state.bodyLog.map(b => b.bicepR), color: 'var(--og-acc-ink)' },
-        ];
-        const prevLabel = prevDay ? `Last: ${prevDay.name}${prevDay.lastPerformed === '2026-12-26' ? ' · Yesterday' : prevDay.lastPerformed === '2026-12-27' ? ' · Today' : ` · ${fmtDateShort(prevDay.lastPerformed)}`}` : 'Ready to start cycle';
-
-        const upNextHtml = nextDay ? `
-          <div class="px-3.5 py-3 og-hairline-row flex items-center justify-between gap-3">
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-medium truncate" style="color: var(--og-acc-ink);">Up next · ${nextInfo.index + 1} of ${def.days.length} · ${def.name}</div>
-              <div class="text-lg font-semibold tracking-tight leading-tight truncate mt-0.5">${nextDay.name}</div>
-              <div class="text-xs truncate" style="color: var(--og-label-2);">${nextDay.exercises.length} exercises · ${nextSets} sets · ${prevLabel}</div>
-            </div>
-            <div class="flex items-center gap-2.5 shrink-0">
-              <button data-action="preview-day-muscles" data-day="${nextDay.id}" class="cursor-pointer" title="Preview muscles hit">${renderOpenGymBodyMap(nextStats, { mini: true, heightPx: 46 })}</button>
-              <button data-action="play-next" class="px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer" style="background: var(--og-acc); color: var(--og-on-acc);">Start</button>
-            </div>
-          </div>
-        ` : `
-          <div class="px-3.5 py-3 og-hairline-row flex items-center justify-between gap-3">
+        // Band 3: Single Hero "Up Next" Card (tap to inspect muscles & exercises)
+        const upNextHtml = nextDay ? (() => {
+          const previewChips = nextDay.exercises.slice(0, 3).map(e => {
+            const nm = getEx(e.exerciseId).name.replace(/^(Barbell|Dumbbell|Cable|Machine|Lever)\s+/i, '');
+            return `<span class="text-[11px] px-2.5 py-1 rounded-full truncate max-w-[140px]" style="background: var(--og-surface-2); color: var(--og-label-2);">${nm}</span>`;
+          });
+          if (nextDay.exercises.length > 3) {
+            previewChips.push(`<span class="text-[11px] px-2.5 py-1 rounded-full tabular-nums" style="background: var(--og-surface-2); color: var(--og-label-3);">+${nextDay.exercises.length - 3}</span>`);
+          }
+          return `
+            <button data-action="preview-day-muscles" data-day="${nextDay.id}" class="w-full text-left rounded-[28px] p-5 space-y-3 cursor-pointer" style="background: var(--og-surface);">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wide px-2.5 py-0.5 rounded-full" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">Up next · ${nextInfo.index + 1} of ${def.days.length}</span>
+                <span class="text-xs truncate" style="color: var(--og-label-3);">${def.name}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="text-[24px] font-semibold tracking-tight leading-tight truncate">${nextDay.name}</div>
+                  <div class="text-xs mt-1" style="color: var(--og-label-2);">${nextDay.exercises.length} exercises · ${nextSets} sets</div>
+                </div>
+                <span class="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style="background: var(--og-surface-2); color: var(--og-label-2);">${ICON.right}</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5 pt-0.5">${previewChips.join('')}</div>
+            </button>
+          `;
+        })() : `
+          <button data-action="${state.routines.length ? 'goto-plans' : 'open-new-routine'}" class="w-full text-left rounded-[28px] p-5 flex items-center justify-between gap-3 cursor-pointer" style="background: var(--og-surface);">
             <div class="min-w-0">
-              <div class="text-sm font-semibold">No default plan active</div>
-              <div class="text-xs" style="color: var(--og-label-2);">${state.routines.length ? 'Open Plans to pick one or start any workout.' : 'Create a plan or import one from AI.'}</div>
+              <div class="text-base font-semibold">No default plan active</div>
+              <div class="text-xs mt-0.5" style="color: var(--og-label-2);">${state.routines.length ? 'Open Plans to pick a default routine.' : 'Create a plan or import one from AI.'}</div>
             </div>
-            <button data-action="${state.routines.length ? 'goto-plans' : 'open-new-routine'}" class="shrink-0 px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer" style="background: var(--og-acc-soft); color: var(--og-acc-ink); border: 1px solid var(--og-acc);">${state.routines.length ? 'Choose Plan' : '+ New Routine'}</button>
-          </div>
+            <span class="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style="background: var(--og-surface-2); color: var(--og-acc-ink);">${ICON.right}</span>
+          </button>
         `;
+
+        // Band 4: Balanced 2-Tile "At a Glance" Row
+        const latestB = state.bodyLog.length ? state.bodyLog[state.bodyLog.length - 1] : null;
+        const firstB = state.bodyLog.length ? state.bodyLog[0] : latestB;
+        const comp = latestB ? computeBodyMetrics(latestB) : { bmi: null, bodyFatEst: null };
+        const wtDelta = (latestB && firstB) ? round1(latestB.weight - firstB.weight) : 0;
+        const wtDeltaTxt = latestB ? `${wtDelta > 0 ? '+' : ''}${fmtNum(wtDelta)} kg` : 'No entries yet';
+        const compLine = latestB
+          ? `Est. ${comp.bodyFatEst !== null ? `${fmtNum(comp.bodyFatEst)}% BF` : '—'} · BMI ${comp.bmi !== null ? fmtNum(comp.bmi) : '—'}`
+          : 'Tap + to log';
 
         return `
           ${greetingHtml}
           ${celebHtml}
-          <section class="og-card overflow-hidden">
-            <div class="p-3">
-              <div id="og-day-strip" class="og-scroll flex items-stretch gap-2 overflow-x-auto pb-1">${cells.join('')}</div>
-            </div>
-            ${upNextHtml}
+          <section class="-mx-4">
+            <div id="og-day-strip" class="og-scroll flex items-start gap-1 overflow-x-auto px-4 pb-1">${cells.join('')}</div>
           </section>
-
-          <button data-action="goto-muscles" class="w-full og-card px-3.5 py-3 flex items-center justify-between gap-3 text-left cursor-pointer">
-            <div class="min-w-0">
-              <div class="text-xs" style="color: var(--og-label-2);">Last 7 days</div>
-              <div class="text-sm font-semibold tabular-nums">${weekTotalSets} sets logged</div>
-              <div class="text-xs truncate" style="color: var(--og-label-3);">${topWeekMuscles || 'No workouts yet'}</div>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">${renderOpenGymBodyMap(weekStats, { mini: true, heightPx: 42 })}<span class="text-xs" style="color: var(--og-label-3);">›</span></div>
-          </button>
-
-          <section class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <span class="text-sm font-semibold">Body measurements (cm / kg)</span>
-              <div class="flex items-center gap-3">
-                <button data-action="open-body-log" class="text-xs font-medium cursor-pointer" style="color: var(--og-acc-ink);">+ Log</button>
-                <button data-action="goto-body" class="text-xs font-medium cursor-pointer" style="color: var(--og-label-2);">All 14</button>
+          ${upNextHtml}
+          <section class="grid grid-cols-2 gap-3">
+            <button data-action="goto-muscles" class="rounded-[24px] p-4 text-left flex flex-col justify-between gap-2.5 cursor-pointer" style="background: var(--og-surface);">
+              <div class="space-y-1">
+                <div class="text-xs font-medium" style="color: var(--og-label-2);">This week</div>
+                <div class="flex items-baseline gap-1">
+                  <span class="text-2xl font-semibold tabular-nums tracking-tight">${weekTotalSets}</span>
+                  <span class="text-xs font-medium" style="color: var(--og-label-2);">sets</span>
+                </div>
               </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2.5">
-              ${bodyTiles.map(tile => `
-                <button data-action="goto-body" class="og-card p-3 text-left space-y-1.5 cursor-pointer">
-                  <div class="flex items-center justify-between text-xs"><span style="color: var(--og-label-2);">${tile.label}</span><span class="tabular-nums font-medium" style="color: ${tile.color};">${tile.delta}</span></div>
-                  <div class="text-base font-semibold tabular-nums tracking-tight">${tile.val}</div>
-                  ${renderSparkline(tile.series, tile.color)}
-                </button>
-              `).join('')}
+              <div class="flex justify-center pt-0.5">${renderOpenGymBodyMap(weekStats, { mini: true, heightPx: 54 })}</div>
+            </button>
+
+            <div data-action="goto-body" role="button" tabindex="0" class="rounded-[24px] p-4 text-left flex flex-col justify-between gap-2.5 cursor-pointer" style="background: var(--og-surface);">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-xs font-medium" style="color: var(--og-label-2);">Body</span>
+                  <button data-action="open-body-log" class="w-7 h-7 -mr-1 -mt-1 rounded-full flex items-center justify-center cursor-pointer" style="background: var(--og-surface-2); color: var(--og-acc-ink);" aria-label="Log body measurements">${ICON.plus}</button>
+                </div>
+                <div class="flex items-baseline gap-1">
+                  <span class="text-2xl font-semibold tabular-nums tracking-tight">${latestB ? fmtNum(latestB.weight) : '—'}</span>
+                  <span class="text-xs font-medium" style="color: var(--og-label-2);">kg</span>
+                </div>
+                <div class="text-xs font-medium tabular-nums" style="color: var(--og-acc-ink);">${wtDeltaTxt}</div>
+              </div>
+              <div class="text-[11px] leading-snug" style="color: var(--og-label-2);">${compLine}</div>
             </div>
           </section>
         `;
@@ -3418,33 +3395,7 @@ Example:
       // 9. MAIN RENDER, SWIPE GESTURES & DELEGATION
       // ============================================================
       function updateOuterControls() {
-        document.querySelectorAll('[data-theme-btn]').forEach(b => {
-          const on = b.dataset.themeBtn === state.theme;
-          b.style.background = on ? 'var(--primary)' : 'transparent'; b.style.color = on ? 'var(--primary-foreground)' : 'var(--foreground)';
-        });
-        document.querySelectorAll('[data-heat-btn]').forEach(b => {
-          const on = b.dataset.heatBtn === state.heatMode;
-          b.style.background = on ? 'var(--primary)' : 'transparent'; b.style.color = on ? 'var(--primary-foreground)' : 'var(--foreground)';
-        });
-        document.querySelectorAll('[data-body-btn]').forEach(b => {
-          const on = b.dataset.bodyBtn === state.bodyType;
-          b.style.background = on ? 'var(--primary)' : 'transparent'; b.style.color = on ? 'var(--primary-foreground)' : 'var(--foreground)';
-        });
-        document.querySelectorAll('[data-acc-btn]').forEach(b => {
-          b.style.borderColor = (!state.dynamicColor && b.dataset.accBtn === state.accent) ? 'var(--foreground)' : 'transparent';
-          b.style.opacity = state.dynamicColor ? '0.45' : '1';
-        });
-        document.querySelectorAll('[data-wp-btn]').forEach(b => {
-          const on = state.dynamicColor && b.dataset.wpBtn === state.wallpaper;
-          b.style.background = on ? 'var(--primary)' : 'transparent';
-          b.style.color = on ? 'var(--primary-foreground)' : 'var(--foreground)';
-          b.style.borderColor = on ? 'var(--primary)' : 'var(--border)';
-        });
-        const jk = state.emptyPreviewSaved ? 'toggle-empty' : (state.modal && state.modal.type === 'widget_preview') ? 'widget' : (state.modal && state.modal.type === 'ai_export') ? 'ai-export' : state.screen === 'onboarding' ? 'onboarding' : state.screen === 'active' ? 'active' : state.tab === 'stats' ? `stats-${state.statsTab}` : state.tab;
-        document.querySelectorAll('[data-jump]').forEach(b => {
-          const on = b.dataset.jump === jk;
-          b.style.background = on ? 'var(--primary)' : 'transparent'; b.style.color = on ? 'var(--primary-foreground)' : 'var(--foreground)'; b.style.borderColor = on ? 'var(--primary)' : 'var(--border)';
-        });
+        // Standalone app-only view has no outer demo controls.
       }
 
       function resolveAppTheme() {
