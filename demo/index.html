@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta id="og-theme-color" name="theme-color" content="#000000" />
   <title>GymFolio</title>
   <!--
     Third-party artwork attributions:
@@ -64,6 +65,7 @@
     }
 
     #phone-shell[data-theme="dark"] {
+      color-scheme: dark;
       --og-bg: #000000;
       --og-bg-el: #0c0d10;
       --og-surface: #16171b;
@@ -82,6 +84,7 @@
     }
 
     #phone-shell[data-theme="light"] {
+      color-scheme: light;
       --og-bg: #f1f3f8;
       --og-bg-el: #f8f9fc;
       --og-surface: #ffffff;
@@ -176,9 +179,9 @@
 
     .og-mg-pin { cursor: pointer; }
 
-    .og-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
-    .og-scroll::-webkit-scrollbar-thumb { background: var(--og-sep); border-radius: 999px; }
-    .og-scroll::-webkit-scrollbar-track { background: transparent; }
+    .og-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+    .og-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }
+    #phone-shell input, #phone-shell select, #phone-shell textarea { min-width: 0; max-width: 100%; box-sizing: border-box; }
 
     input[type="number"]::-webkit-inner-spin-button,
     input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -342,12 +345,15 @@
     #phone-shell[data-art-theme="light"] .og-art-ek [fill="#000000"] {
       fill: #000000;
     }
-    /* App-only responsive viewport stage */
+    /* App-only responsive viewport stage (syncs cleanly with dark/light mode) */
     html, body {
       margin: 0;
       padding: 0;
       height: 100%;
       background: #09090b;
+    }
+    html[data-app-theme="light"], html[data-app-theme="light"] body {
+      background: #e6ebf2;
     }
     .app-stage {
       min-height: 100dvh;
@@ -358,6 +364,9 @@
       box-sizing: border-box;
       background: #09090b;
     }
+    html[data-app-theme="light"] .app-stage {
+      background: #e6ebf2;
+    }
     #phone-shell {
       width: 100%;
       max-width: 402px;
@@ -365,6 +374,10 @@
       border-radius: 30px;
       border: 1px solid rgba(255, 255, 255, 0.10);
       box-shadow: 0 24px 70px rgba(0, 0, 0, 0.48);
+    }
+    html[data-app-theme="light"] #phone-shell {
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      box-shadow: 0 20px 60px rgba(15, 23, 42, 0.14);
     }
     @media (max-width: 519px) {
       .app-stage {
@@ -615,7 +628,9 @@ Example:
         undoAction: null,
         emptyPreviewSaved: null,
         accent: 'lime',
+        artThemeMode: 'auto',
         artTheme: 'dark',
+        heightUnit: 'cm',
         heatMode: 'red',
         bodyType: 'male',
         animPaused: false,
@@ -960,7 +975,7 @@ Example:
 
       const BODY_TORSO_FIELDS = [
         { key: 'weight', label: 'Body Weight', kind: 'weight', part: null },
-        { key: 'height', label: 'Height', kind: 'length', part: null },
+        { key: 'height', label: 'Height', kind: 'height', part: null },
         { key: 'neck', label: 'Neck', kind: 'length', part: 'neck' },
         { key: 'shoulders', label: 'Shoulders', kind: 'length', part: 'shoulders' },
         { key: 'chest', label: 'Chest', kind: 'length', part: 'chest' },
@@ -984,6 +999,21 @@ Example:
       const isValidW = kg => kg !== null && kg !== undefined && !isNaN(kg);
       const fmtW = kg => !isValidW(kg) ? '—' : `${fmtNum(round1(kg))} kg`;
       const fmtCm = cm => `${fmtNum(round1(cm))} cm`;
+      function cmToFtIn(cm) {
+        const totalIn = Math.round((Number(cm) || 0) / 2.54);
+        return { ft: Math.floor(totalIn / 12), inches: totalIn % 12 };
+      }
+      function ftInToCm(ft, inches) {
+        return round1(((Number(ft) || 0) * 12 + (Number(inches) || 0)) * 2.54);
+      }
+      const fmtHeight = cm => {
+        if (!cm || isNaN(cm)) return '—';
+        if (state.heightUnit === 'ft') {
+          const { ft, inches } = cmToFtIn(cm);
+          return `${ft}'${inches}"`;
+        }
+        return `${fmtNum(round1(cm))} cm`;
+      };
       const fmtDateShort = iso => { if (!iso) return 'New'; const [, m, d] = iso.split('-').map(Number); return MONTH_SHORT[m - 1] + ' ' + d; };
       const fmtDateFull = iso => { const [y, m, d] = iso.split('-').map(Number); return MONTH_SHORT[m - 1] + ' ' + d + ', ' + y; };
       const calc1RM = (w, r) => (!isValidW(w) || !r || r <= 1) ? (w || 0) : w * (1 + r / 30);
@@ -1135,9 +1165,14 @@ Example:
         lines.push(`| Measurement | Latest | Baseline | Change |`);
         lines.push(`|---|---:|---:|---:|`);
         BODY_TORSO_FIELDS.forEach(f => {
-          const u = f.kind === 'weight' ? 'kg' : f.kind === 'pct' ? '%' : 'cm';
-          const ch = round1(latest[f.key] - first[f.key]);
-          lines.push(`| ${f.label} | ${fmtNum(latest[f.key])} ${u} | ${fmtNum(first[f.key])} ${u} | ${ch > 0 ? '+' : ''}${fmtNum(ch)} ${u} |`);
+          if (f.kind === 'height' && state.heightUnit === 'ft') {
+            const ch = round1(latest[f.key] - first[f.key]);
+            lines.push(`| ${f.label} | ${fmtHeight(latest[f.key])} (${fmtNum(latest[f.key])} cm) | ${fmtHeight(first[f.key])} | ${ch > 0 ? '+' : ''}${fmtNum(ch)} cm |`);
+          } else {
+            const u = f.kind === 'weight' ? 'kg' : f.kind === 'pct' ? '%' : 'cm';
+            const ch = round1(latest[f.key] - first[f.key]);
+            lines.push(`| ${f.label} | ${fmtNum(latest[f.key])} ${u} | ${fmtNum(first[f.key])} ${u} | ${ch > 0 ? '+' : ''}${fmtNum(ch)} ${u} |`);
+          }
         });
         BODY_LIMB_PAIRS.forEach(p => {
           const cL = round1(latest[p.l] - first[p.l]);
@@ -2236,13 +2271,24 @@ Example:
                   </div>
                 </label>
 
-                <label class="flex items-center justify-between gap-3 px-4 py-3.5 og-hairline-row cursor-text">
+                ${state.heightUnit === 'ft' ? (() => {
+                  const curH = cmToFtIn(latest.height || 178);
+                  return `<div class="flex items-center justify-between gap-3 px-4 py-3.5 og-hairline-row">
+                  <span class="text-sm font-medium shrink-0">Height</span>
+                  <div class="flex items-center gap-1.5">
+                    <input id="ob-height-ft" type="number" step="1" value="${escapeAttr(latest.height ? curH.ft : '')}" placeholder="5" class="w-12 bg-transparent text-right text-sm font-medium tabular-nums outline-none" style="color: var(--og-label);"/>
+                    <span class="text-xs" style="color: var(--og-label-3);">ft</span>
+                    <input id="ob-height-in" type="number" step="0.5" value="${escapeAttr(latest.height ? curH.inches : '')}" placeholder="10" class="w-12 bg-transparent text-right text-sm font-medium tabular-nums outline-none" style="color: var(--og-label);"/>
+                    <span class="text-xs" style="color: var(--og-label-3);">in</span>
+                  </div>
+                </div>`;
+                })() : `<label class="flex items-center justify-between gap-3 px-4 py-3.5 og-hairline-row cursor-text">
                   <span class="text-sm font-medium shrink-0">Height</span>
                   <div class="flex items-center gap-1.5">
                     <input id="ob-height" type="number" step="0.1" value="${escapeAttr(latest.height || '')}" placeholder="178" class="w-20 bg-transparent text-right text-sm font-medium tabular-nums outline-none" style="color: var(--og-label);"/>
                     <span class="text-xs" style="color: var(--og-label-3);">cm</span>
                   </div>
-                </label>
+                </label>`}
 
                 <div class="flex items-center justify-between gap-3 px-4 py-3 og-hairline-row">
                   <span class="text-sm font-medium shrink-0">Body Map</span>
@@ -2401,9 +2447,13 @@ Example:
           `;
         }
         const latest = state.bodyLog[state.bodyLog.length - 1], first = state.bodyLog[0];
-        const fVal = (v, k) => k === 'weight' ? fmtW(v) : k === 'pct' ? fmtNum(v) + '%' : fmtCm(v);
+        const fVal = (v, k) => k === 'weight' ? fmtW(v) : k === 'height' ? fmtHeight(v) : k === 'pct' ? fmtNum(v) + '%' : fmtCm(v);
         const fDel = (c, b, k) => {
           const d = round1(c - b); if (Math.abs(d) < 0.05) return '0';
+          if (k === 'height' && state.heightUnit === 'ft') {
+            const di = Math.round(d / 2.54);
+            return di === 0 ? '0' : `${di > 0 ? '+' : ''}${di}"`;
+          }
           const pre = d > 0 ? '+' : '';
           return k === 'weight' ? `${pre}${fmtNum(d)}` : k === 'pct' ? `${pre}${fmtNum(d)}%` : `${pre}${fmtNum(d)}`;
         };
@@ -2720,7 +2770,7 @@ Example:
         `;
       }
 
-      const FULLSCREEN_MODALS = new Set(['settings', 'workout_builder', 'ex_demo', 'body_log']);
+      const FULLSCREEN_MODALS = new Set(['settings', 'workout_builder', 'new_routine', 'ex_demo', 'body_log', 'ai_export', 'log_activity']);
 
       function renderModal() {
         const bd = document.getElementById('og-modal-backdrop');
@@ -2733,23 +2783,25 @@ Example:
         if (isFs) {
           bd.classList.remove('justify-end');
           bd.classList.add('justify-start');
-          bd.style.top = '28px';
+          bd.style.inset = '0';
           bd.style.background = 'var(--og-bg)';
           pn.className = 'w-full h-full flex flex-col overflow-hidden';
+          pn.style.maxHeight = '100%';
           pn.style.background = 'var(--og-bg)';
           pn.style.borderTop = 'none';
         } else {
           bd.classList.remove('justify-start');
           bd.classList.add('justify-end');
-          bd.style.top = '0';
-          bd.style.background = 'rgba(0,0,0,0.62)';
+          bd.style.inset = '0';
+          bd.style.background = state.theme === 'light' ? 'rgba(15,23,42,0.42)' : 'rgba(0,0,0,0.62)';
           pn.className = 'w-full max-h-[89%] rounded-t-[28px] flex flex-col overflow-hidden';
+          pn.style.maxHeight = '89%';
           pn.style.background = 'var(--og-surface)';
           pn.style.borderTop = 'none';
         }
 
         const hdr = (t, sub = '') => isFs ? `
-          <div class="shrink-0 px-3 pt-2 pb-2.5 flex items-center gap-2.5" style="background: var(--og-bg-el);">
+          <div class="shrink-0 px-3 pt-3 pb-2.5 flex items-center gap-2.5" style="background: var(--og-bg-el);">
             <button data-action="close-modal" class="w-10 h-10 rounded-full flex items-center justify-center cursor-pointer shrink-0" style="color: var(--og-label);" aria-label="Back">${ICON.back}</button>
             <div class="min-w-0 flex-1">
               <div class="text-lg font-semibold tracking-tight leading-tight truncate">${t}</div>
@@ -2771,7 +2823,7 @@ Example:
           const routine = state.routines.find(r => r.id === m.routineId) || state.routines[0] || null;
           pn.innerHTML = `
             ${hdr('Plan Options', routine ? routine.name : 'Manage plans & exports')}
-            <div class="og-scroll flex-1 overflow-y-auto p-5 space-y-3 text-xs">
+            <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-3 text-xs">
               ${routine ? `
                 <div class="p-3 rounded-2xl space-y-2" style="background: var(--og-surface-2);">
                   <div class="font-semibold" style="color: var(--og-label-2);">Rename plan</div>
@@ -2808,7 +2860,7 @@ Example:
         } else if (m.type === 'log_activity') {
           pn.innerHTML = `
             ${hdr('Add Activity / Workout', 'Log cardio, treadmill, sports, or any session serially')}
-            <div class="og-scroll flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+            <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-3 text-xs">
               <div class="flex flex-wrap gap-1.5">
                 ${ACTIVITY_PRESETS.map(p => {
                   const on = m.preset === p;
@@ -2891,7 +2943,7 @@ Example:
           const md = buildAiMarkdownExport();
           pn.innerHTML = `
             ${hdr('AI Overview Export (.md)', 'Full routine, serial history, PRs & body (cm/kg)')}
-            <div class="og-scroll flex-1 overflow-y-auto p-4 space-y-3">
+            <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-3">
               <p class="text-xs leading-relaxed" style="color: var(--og-label-2);">Paste or attach this Markdown file into ChatGPT, Gemini, or Claude to get coaching feedback on volume balance, cardio, plateaus, and measurements.</p>
               <textarea id="ai-export-ta" readonly class="w-full h-64 p-3 rounded-xl text-xs font-mono leading-relaxed outline-none og-scroll" style="background: var(--og-surface-2); color: var(--og-label); border: 0.5px solid var(--og-sep);">${md.replace(/</g, '&lt;')}</textarea>
               <div class="grid grid-cols-2 gap-2.5">
@@ -2906,8 +2958,8 @@ Example:
           const inpCls = `w-full px-3 py-2 rounded-xl text-xs outline-none`;
           const inpSty = `background: var(--og-surface-2); color: var(--og-label);`;
           pn.innerHTML = `
-            ${hdr('Log All Measurements', 'Metric (kg / cm) · Leave blank to keep previous')}
-            <div class="og-scroll flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+            ${hdr('Log All Measurements', state.heightUnit === 'ft' ? 'Weight kg · Height ft/in · Body cm' : 'Metric (kg / cm) · Leave blank to keep previous')}
+            <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-3 text-xs">
               <div class="p-3 rounded-2xl space-y-1.5" style="background: var(--og-surface-2);">
                 ${renderMeasurementGuideSvg(state.activeMeasurePart)}
                 <div class="px-2.5 py-1.5 rounded-lg text-xs" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">${activeLm.tip}</div>
@@ -2923,13 +2975,16 @@ Example:
               </div>
               <div class="font-semibold pt-1">General &amp; Torso</div>
               <div class="grid grid-cols-2 gap-2.5">
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Body Weight (kg)</span><input id="bl-weight" data-bl-est="1" type="number" step="0.1" placeholder="${latest.weight}" class="${inpCls}" style="${inpSty}"/></label>
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Height (cm)</span><input id="bl-height" data-bl-est="1" type="number" step="0.1" placeholder="${latest.height}" class="${inpCls}" style="${inpSty}"/></label>
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Neck (cm)</span><input id="bl-neck" data-bl-est="1" data-guide-part="neck" type="number" step="0.1" placeholder="${latest.neck}" class="${inpCls}" style="${inpSty}"/></label>
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Shoulders (cm)</span><input id="bl-shoulders" data-guide-part="shoulders" type="number" step="0.1" placeholder="${latest.shoulders}" class="${inpCls}" style="${inpSty}"/></label>
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Chest (cm)</span><input id="bl-chest" data-guide-part="chest" type="number" step="0.1" placeholder="${latest.chest}" class="${inpCls}" style="${inpSty}"/></label>
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Waist (cm)</span><input id="bl-waist" data-bl-est="1" data-guide-part="waist" type="number" step="0.1" placeholder="${latest.waist}" class="${inpCls}" style="${inpSty}"/></label>
-                <label class="space-y-1"><span style="color: var(--og-label-2);">Hips / Glutes (cm)</span><input id="bl-hips" data-bl-est="1" data-guide-part="hips" type="number" step="0.1" placeholder="${latest.hips}" class="${inpCls}" style="${inpSty}"/></label>
+                <label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Body Weight (kg)</span><input id="bl-weight" data-bl-est="1" type="number" step="0.1" placeholder="${latest.weight}" class="${inpCls}" style="${inpSty}"/></label>
+                ${state.heightUnit === 'ft' ? (() => {
+                  const curH = cmToFtIn(latest.height);
+                  return `<div class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Height (ft / in)</span><div class="grid grid-cols-2 gap-1.5"><input id="bl-height-ft" data-bl-est="1" type="number" step="1" placeholder="${curH.ft} ft" class="${inpCls}" style="${inpSty}"/><input id="bl-height-in" data-bl-est="1" type="number" step="0.5" placeholder="${curH.inches} in" class="${inpCls}" style="${inpSty}"/></div></div>`;
+                })() : `<label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Height (cm)</span><input id="bl-height" data-bl-est="1" type="number" step="0.1" placeholder="${latest.height}" class="${inpCls}" style="${inpSty}"/></label>`}
+                <label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Neck (cm)</span><input id="bl-neck" data-bl-est="1" data-guide-part="neck" type="number" step="0.1" placeholder="${latest.neck}" class="${inpCls}" style="${inpSty}"/></label>
+                <label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Shoulders (cm)</span><input id="bl-shoulders" data-guide-part="shoulders" type="number" step="0.1" placeholder="${latest.shoulders}" class="${inpCls}" style="${inpSty}"/></label>
+                <label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Chest (cm)</span><input id="bl-chest" data-guide-part="chest" type="number" step="0.1" placeholder="${latest.chest}" class="${inpCls}" style="${inpSty}"/></label>
+                <label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Waist (cm)</span><input id="bl-waist" data-bl-est="1" data-guide-part="waist" type="number" step="0.1" placeholder="${latest.waist}" class="${inpCls}" style="${inpSty}"/></label>
+                <label class="space-y-1 min-w-0"><span style="color: var(--og-label-2);">Hips / Glutes (cm)</span><input id="bl-hips" data-bl-est="1" data-guide-part="hips" type="number" step="0.1" placeholder="${latest.hips}" class="${inpCls}" style="${inpSty}"/></label>
               </div>`;
             })()}
 
@@ -2990,7 +3045,7 @@ Example:
           const mode = m.mode || 'manual';
           pn.innerHTML = `
             ${hdr('New Routine', 'Create manually or import full routine from AI')}
-            <div class="og-scroll flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+            <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-3 text-xs">
               <div class="grid grid-cols-2 rounded-xl p-1" style="background: var(--og-surface-2);">
                 <button data-action="nr-mode" data-mode="manual" class="py-1.5 rounded-lg font-semibold cursor-pointer" style="background: ${mode === 'manual' ? 'var(--og-surface)' : 'transparent'}; color: ${mode === 'manual' ? 'var(--og-label)' : 'var(--og-label-2)'};">Manual</button>
                 <button data-action="nr-mode" data-mode="ai" class="py-1.5 rounded-lg font-semibold cursor-pointer" style="background: ${mode === 'ai' ? 'var(--og-surface)' : 'transparent'}; color: ${mode === 'ai' ? 'var(--og-label)' : 'var(--og-label-2)'};">Import from AI</button>
@@ -3002,9 +3057,9 @@ Example:
                 <label class="flex items-center gap-2.5 py-1 cursor-pointer"><input id="nr-default" type="checkbox" ${m.makeDefault ? 'checked' : ''} class="w-4 h-4 accent-lime-400"/><span>Set as default plan on Home</span></label>
                 <button data-action="create-routine-save" class="w-full py-2.5 rounded-full text-sm font-semibold cursor-pointer" style="background: var(--og-acc); color: var(--og-on-acc);">Create Routine</button>
               ` : `
-                <div class="p-3 rounded-2xl space-y-2" style="background: var(--og-surface-2);">
-                  <div class="flex items-center justify-between"><span class="font-semibold">1. Full routine prompt for AI</span><button data-action="copy-ai-routine-prompt" class="px-2.5 py-1 rounded-full font-semibold cursor-pointer" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">Copy prompt</button></div>
-                  <pre class="whitespace-pre-wrap text-xs font-mono leading-relaxed overflow-x-auto" style="color: var(--og-label-2);">${AI_ROUTINE_IMPORT_PROMPT.replace(/</g, '&lt;')}</pre>
+                <div class="p-3 rounded-2xl space-y-2 overflow-hidden" style="background: var(--og-surface-2);">
+                  <div class="flex items-center justify-between gap-2"><span class="font-semibold">1. Full routine prompt for AI</span><button data-action="copy-ai-routine-prompt" class="px-2.5 py-1 rounded-full font-semibold cursor-pointer shrink-0" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">Copy prompt</button></div>
+                  <pre class="whitespace-pre-wrap break-words max-w-full text-xs font-mono leading-relaxed overflow-x-hidden" style="color: var(--og-label-2);">${AI_ROUTINE_IMPORT_PROMPT.replace(/</g, '&lt;')}</pre>
                 </div>
                 <div class="space-y-1.5">
                   <div class="flex items-center justify-between"><span class="font-semibold">2. Paste AI reply</span><button data-action="nr-fill-sample" class="font-medium cursor-pointer" style="color: var(--og-acc-ink);">Load sample</button></div>
@@ -3028,21 +3083,21 @@ Example:
           const remAvail = available.length - visAvail.length;
           pn.innerHTML = `
             ${hdr(m.editingDayId ? 'Edit Workout' : 'Add Workout', 'Set reps & optional kg weights — or import from AI')}
-            <div class="og-scroll flex-1 overflow-y-auto p-4 space-y-3">
+            <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-3">
               <div class="flex items-center gap-3">
                 <input id="wb-name" type="text" value="${escapeAttr(m.name)}" placeholder="Workout name (e.g. Arms & Delts)" class="flex-1 min-w-0 px-3 py-2.5 rounded-xl text-sm font-medium outline-none" style="background: var(--og-surface-2); color: var(--og-label);"/>
                 <div class="p-1.5 rounded-xl shrink-0" style="background: var(--og-surface-2);">${renderOpenGymBodyMap(st, { mini: true, heightPx: 38 })}</div>
               </div>
 
-              <div class="p-3 rounded-2xl space-y-2 text-xs" style="background: var(--og-surface-2); border: 0.5px solid var(--og-sep);">
+              <div class="p-3 rounded-2xl space-y-2 text-xs overflow-hidden" style="background: var(--og-surface-2); border: 0.5px solid var(--og-sep);">
                 <button data-action="wb-toggle-ai" class="w-full flex items-center justify-between font-semibold cursor-pointer" style="color: var(--og-acc-ink);">
                   <span>Import from AI (Prompt &amp; Paste)</span>
                   <span>${m.aiOpen ? '▾' : '▸'}</span>
                 </button>
                 ${m.aiOpen ? `
                   <div class="space-y-2 pt-1">
-                    <div class="flex items-center justify-between"><span style="color: var(--og-label-2);">AI format prompt</span><button data-action="copy-ai-prompt" class="px-2.5 py-0.5 rounded-full font-semibold cursor-pointer" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">Copy prompt</button></div>
-                    <pre class="whitespace-pre-wrap text-xs font-mono leading-relaxed p-2 rounded-lg overflow-x-auto" style="background: var(--og-surface); color: var(--og-label-2);">${AI_IMPORT_PROMPT.replace(/</g, '&lt;')}</pre>
+                    <div class="flex items-center justify-between gap-2"><span style="color: var(--og-label-2);">AI format prompt</span><button data-action="copy-ai-prompt" class="px-2.5 py-0.5 rounded-full font-semibold cursor-pointer shrink-0" style="background: var(--og-acc-soft); color: var(--og-acc-ink);">Copy prompt</button></div>
+                    <pre class="whitespace-pre-wrap break-words max-w-full text-xs font-mono leading-relaxed p-2 rounded-lg overflow-x-hidden" style="background: var(--og-surface); color: var(--og-label-2);">${AI_IMPORT_PROMPT.replace(/</g, '&lt;')}</pre>
                     <div class="flex items-center justify-between"><span style="color: var(--og-label-2);">Paste AI reply</span><button data-action="wb-sample-ai" class="font-medium cursor-pointer" style="color: var(--og-acc-ink);">Load sample</button></div>
                     <textarea id="wb-ai-ta" placeholder="# Workout: Arms &amp; Shoulders&#10;- Barbell Curl | 12 x 30kg, 10 x 30kg" class="w-full h-24 p-2 rounded-lg text-xs font-mono outline-none" style="background: var(--og-surface); color: var(--og-label);">${m.aiText || ''}</textarea>
                     <button data-action="wb-parse-ai" class="w-full py-2 rounded-full font-semibold cursor-pointer" style="background: var(--og-acc-soft); color: var(--og-acc-ink); border: 1px solid var(--og-acc);">Parse &amp; Load into Workout</button>
@@ -3060,9 +3115,9 @@ Example:
                         <div class="min-w-0 flex-1"><div class="text-xs font-semibold truncate">${ex.name}</div><div class="text-xs" style="color: var(--og-label-3);">${item.sets.length} sets · ${ex.eq}</div></div>
                         <button data-action="wb-rm-ex" data-ei="${ei}" class="w-7 h-7 rounded-full flex items-center justify-center text-xs cursor-pointer shrink-0" style="background: var(--og-surface-3); color: var(--og-label-2);">×</button>
                       </div>
-                      <div class="grid grid-cols-[28px_1fr_1fr_24px] gap-1.5 text-xs px-0.5" style="color: var(--og-label-3);"><span class="text-center">Set</span><span class="text-center">Reps</span><span class="text-center">Weight (kg, opt.)</span><span></span></div>
+                      <div class="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_24px] gap-1.5 text-xs px-0.5" style="color: var(--og-label-3);"><span class="text-center">Set</span><span class="text-center">Reps</span><span class="text-center truncate">Weight (kg)</span><span></span></div>
                       <div class="space-y-1">
-                        ${item.sets.map((s, si) => `<div class="grid grid-cols-[28px_1fr_1fr_24px] gap-1.5 items-center text-xs"><span class="text-center font-medium tabular-nums" style="color: var(--og-label-2);">S${si + 1}</span><input type="number" step="1" data-wb-set="r" data-ei="${ei}" data-si="${si}" value="${s.reps}" class="px-2 py-1.5 rounded-lg text-center tabular-nums outline-none" style="background: var(--og-surface); color: var(--og-label);"/><input type="number" step="0.5" data-wb-set="w" data-ei="${ei}" data-si="${si}" value="${isValidW(s.weightKg) ? s.weightKg : ''}" placeholder="Optional" class="px-2 py-1.5 rounded-lg text-center tabular-nums outline-none" style="background: var(--og-surface); color: var(--og-label);"/><button data-action="wb-rm-set" data-ei="${ei}" data-si="${si}" class="w-6 h-6 rounded-full cursor-pointer" style="color: var(--og-label-3);">−</button></div>`).join('')}
+                        ${item.sets.map((s, si) => `<div class="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_24px] gap-1.5 items-center text-xs"><span class="text-center font-medium tabular-nums" style="color: var(--og-label-2);">S${si + 1}</span><input type="number" step="1" data-wb-set="r" data-ei="${ei}" data-si="${si}" value="${s.reps}" class="w-full min-w-0 px-2 py-1.5 rounded-lg text-center tabular-nums outline-none" style="background: var(--og-surface); color: var(--og-label);"/><input type="number" step="0.5" data-wb-set="w" data-ei="${ei}" data-si="${si}" value="${isValidW(s.weightKg) ? s.weightKg : ''}" placeholder="Optional" class="w-full min-w-0 px-2 py-1.5 rounded-lg text-center tabular-nums outline-none" style="background: var(--og-surface); color: var(--og-label);"/><button data-action="wb-rm-set" data-ei="${ei}" data-si="${si}" class="w-6 h-6 rounded-full cursor-pointer" style="color: var(--og-label-3);">−</button></div>`).join('')}
                       </div>
                       <button data-action="wb-add-set" data-ei="${ei}" class="text-xs font-medium cursor-pointer" style="color: var(--og-acc-ink);">+ Add set</button>
                     </div>
@@ -3073,9 +3128,9 @@ Example:
               <div class="p-3 rounded-2xl space-y-2.5" style="background: var(--og-surface-2); border: 1px dashed var(--og-sep);">
                 <button data-action="wb-toggle-picker" class="w-full flex items-center justify-between text-xs font-semibold cursor-pointer" style="color: var(--og-acc-ink);"><span>+ Add Exercise (${available.length})</span><span>${m.pickerOpen ? '▾' : '▸'}</span></button>
                 ${m.pickerOpen ? `
-                  <div class="grid grid-cols-[1fr_104px] gap-2">
-                    <input id="wb-search" type="text" value="${escapeAttr(m.addQuery || '')}" placeholder="Search (try 'db', 'tri')..." class="w-full px-3 py-2 rounded-lg text-xs outline-none" style="background: var(--og-surface); color: var(--og-label);"/>
-                    <input id="wb-def-w" type="number" step="0.5" value="${escapeAttr(m.defaultWeightInput || '')}" placeholder="kg (opt.)" class="w-full px-2 py-2 rounded-lg text-xs text-center outline-none" style="background: var(--og-surface); color: var(--og-label);"/>
+                  <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
+                    <input id="wb-search" type="text" value="${escapeAttr(m.addQuery || '')}" placeholder="Search (try 'db', 'tri')..." class="w-full min-w-0 px-3 py-2 rounded-lg text-xs outline-none" style="background: var(--og-surface); color: var(--og-label);"/>
+                    <input id="wb-def-w" type="number" step="0.5" value="${escapeAttr(m.defaultWeightInput || '')}" placeholder="kg (opt.)" class="w-full min-w-0 px-2 py-2 rounded-lg text-xs text-center outline-none" style="background: var(--og-surface); color: var(--og-label);"/>
                   </div>
                   ${!q && recentIds.length ? `
                     <div class="space-y-1">
@@ -3149,7 +3204,7 @@ Example:
             const iconId = log.exIconId || inferActivityIconId(log.dayName);
             pn.innerHTML = `
               ${hdr(log.dayName, `${fmtDateFull(log.date)} · ${log.category || 'Cardio'}`)}
-              <div class="og-scroll flex-1 overflow-y-auto p-5 space-y-3 text-xs">
+              <div class="og-scroll flex-1 overflow-y-auto overflow-x-hidden p-5 space-y-3 text-xs">
                 ${renderAnimStage(iconId, 'width:100%;height:140px;')}
                 <div class="grid grid-cols-2 gap-2.5 text-center">
                   <div class="p-3 rounded-xl" style="background: var(--og-surface-2);"><div style="color: var(--og-label-2);">Duration</div><div class="text-base font-semibold tabular-nums mt-0.5">${dur}</div></div>
@@ -3163,9 +3218,10 @@ Example:
             pn.innerHTML = `${hdr(log.dayName, `${fmtDateFull(log.date)} · ${dur} · ${log.routineName}`)}<div class="og-scroll flex-1 overflow-y-auto p-5 space-y-3"><div class="p-3 rounded-xl" style="background: var(--og-surface-2);">${renderOpenGymBodyMap(computeMuscleStats(log.exercises), { scope: 'history' })}</div>${log.exercises.map(e => `<div class="p-3 rounded-xl space-y-1.5" style="background: var(--og-surface-2);"><div class="text-xs font-semibold">${getEx(e.exerciseId).name}</div><div class="flex flex-wrap gap-1.5">${e.sets.map((s, i) => `<span class="px-2 py-0.5 rounded-lg text-xs tabular-nums" style="background: var(--og-surface-3);">S${i + 1}: ${s.reps}×${isValidW(s.weightKg) ? fmtW(s.weightKg) : 'BW'}</span>`).join('')}</div></div>`).join('')}${delHtml}</div>`;
           }
         } else if (m.type === 'body_trend') {
+          const isFt = m.kind === 'height' && state.heightUnit === 'ft';
           const pts = state.bodyLog.map(e => ({ label: fmtDateShort(e.date), val: e[m.key] }));
           const u = m.kind === 'weight' ? 'kg' : m.kind === 'pct' ? '%' : 'cm';
-          pn.innerHTML = `${hdr(m.label, `Trend over logged entries (${u})`)}<div class="p-5 space-y-3">${renderAreaChart(pts, u)}<div class="space-y-1">${state.bodyLog.slice().reverse().map(e => `<div class="flex justify-between py-1.5 og-hairline-row text-xs"><span style="color: var(--og-label-2);">${fmtDateFull(e.date)}</span><span class="font-semibold tabular-nums">${fmtNum(e[m.key])} ${u}</span></div>`).join('')}</div></div>`;
+          pn.innerHTML = `${hdr(m.label, `Trend over logged entries (${isFt ? 'ft / in' : u})`)}<div class="p-5 space-y-3">${renderAreaChart(pts, u)}<div class="space-y-1">${state.bodyLog.slice().reverse().map(e => `<div class="flex justify-between py-1.5 og-hairline-row text-xs"><span style="color: var(--og-label-2);">${fmtDateFull(e.date)}</span><span class="font-semibold tabular-nums">${isFt ? fmtHeight(e[m.key]) : `${fmtNum(e[m.key])} ${u}`}</span></div>`).join('')}</div></div>`;
         } else if (m.type === 'widget_preview') {
           const def = getDefaultRoutine();
           const ni = getNextWorkoutDay(def);
@@ -3280,11 +3336,12 @@ Example:
                   <div class="px-4 py-3.5 og-hairline-row flex items-center justify-between gap-3">
                     <div class="min-w-0">
                       <div class="text-sm font-semibold" style="color: var(--og-label);">Exercise illustrations</div>
-                      <div class="text-xs" style="color: var(--og-label-2);">Black &amp; white · independent of theme</div>
+                      <div class="text-xs" style="color: var(--og-label-2);">${state.artThemeMode === 'auto' ? `Follows theme (${state.theme === 'dark' ? 'Dark' : 'Light'})` : `Always ${state.artThemeMode === 'dark' ? 'Dark' : 'Light'} (custom)`}</div>
                     </div>
                     <div class="inline-flex rounded-xl p-0.5 shrink-0" style="background: var(--og-surface-2);">
-                      ${segBtn('set-art-theme', 'data-art-theme', 'dark', 'Dark', state.artTheme === 'dark')}
-                      ${segBtn('set-art-theme', 'data-art-theme', 'light', 'Light', state.artTheme === 'light')}
+                      ${segBtn('set-art-theme', 'data-art-theme', 'auto', 'Auto', state.artThemeMode === 'auto')}
+                      ${segBtn('set-art-theme', 'data-art-theme', 'dark', 'Dark', state.artThemeMode === 'dark')}
+                      ${segBtn('set-art-theme', 'data-art-theme', 'light', 'Light', state.artThemeMode === 'light')}
                     </div>
                   </div>
                   <!-- Body figure -->
@@ -3362,7 +3419,17 @@ Example:
                     <span class="shrink-0" style="color: var(--og-label-3);">${ICON.right}</span>
                   </button>
                   <div class="px-4 py-3.5 og-hairline-row flex items-center justify-between gap-3">
-                    <span class="text-sm font-semibold" style="color: var(--og-label);">Measurement units</span>
+                    <div class="min-w-0">
+                      <div class="text-sm font-semibold" style="color: var(--og-label);">Height unit</div>
+                      <div class="text-xs" style="color: var(--og-label-2);">${state.heightUnit === 'ft' ? 'Feet &amp; inches (ft / in)' : 'Centimeters (cm)'}</div>
+                    </div>
+                    <div class="inline-flex rounded-xl p-0.5 shrink-0" style="background: var(--og-surface-2);">
+                      ${segBtn('set-height-unit', 'data-hu', 'cm', 'cm', state.heightUnit === 'cm')}
+                      ${segBtn('set-height-unit', 'data-hu', 'ft', 'ft', state.heightUnit === 'ft')}
+                    </div>
+                  </div>
+                  <div class="px-4 py-3.5 og-hairline-row flex items-center justify-between gap-3">
+                    <span class="text-sm font-semibold" style="color: var(--og-label);">Weight &amp; body</span>
                     <span class="text-xs font-medium" style="color: var(--og-label-2);">Metric (kg · cm)</span>
                   </div>
                 </div>
@@ -3407,6 +3474,10 @@ Example:
 
       function render() {
         state.theme = resolveAppTheme();
+        state.artTheme = state.artThemeMode === 'auto' ? state.theme : state.artThemeMode;
+        document.documentElement.setAttribute('data-app-theme', state.theme);
+        const tc = document.getElementById('og-theme-color');
+        if (tc) tc.setAttribute('content', state.theme === 'light' ? '#f1f3f8' : (state.amoledDark ? '#000000' : '#111318'));
         const shell = document.getElementById('phone-shell');
         shell.setAttribute('data-theme', state.theme);
         shell.setAttribute('data-accent', state.accent);
@@ -3871,7 +3942,16 @@ Example:
           if (state.bodyLog.length) {
             const latest = state.bodyLog[state.bodyLog.length - 1];
             if (!isNaN(wtRaw)) latest.weight = round1(wtRaw);
-            if (!isNaN(htRaw)) latest.height = round1(htRaw);
+            if (state.heightUnit === 'ft') {
+              const ftV = parseFloat(document.getElementById('ob-height-ft')?.value || '');
+              const inV = parseFloat(document.getElementById('ob-height-in')?.value || '');
+              if (!isNaN(ftV) || !isNaN(inV)) {
+                const cur = cmToFtIn(latest.height || 178);
+                latest.height = ftInToCm(isNaN(ftV) ? cur.ft : ftV, isNaN(inV) ? cur.inches : inV);
+              }
+            } else if (!isNaN(htRaw)) {
+              latest.height = round1(htRaw);
+            }
           }
           state.screen = 'tab';
           state.tab = 'home';
@@ -3886,7 +3966,8 @@ Example:
             profile: state.profile, theme: state.theme, themeMode: state.themeMode,
             dynamicColor: state.dynamicColor, wallpaper: state.wallpaper, amoledDark: state.amoledDark,
             restTimerEnabled: state.restTimerEnabled, restDefaultSec: state.restDefaultSec,
-            accent: state.accent, artTheme: state.artTheme,
+            accent: state.accent, artThemeMode: state.artThemeMode, artTheme: state.artTheme,
+            heightUnit: state.heightUnit,
             heatMode: state.heatMode, bodyType: state.bodyType,
             routines: state.routines, history: state.history,
             bodyLog: state.bodyLog, progressSeries: state.progressSeries,
@@ -3929,7 +4010,8 @@ Example:
         else if (a === 'set-accent') { state.dynamicColor = false; state.accent = act.dataset.acc; render(); }
         else if (a === 'set-body-type') { state.bodyType = act.dataset.bt; render(); }
         else if (a === 'set-heat-mode') { state.heatMode = act.dataset.hm; render(); }
-        else if (a === 'set-art-theme') { state.artTheme = act.dataset.artTheme; render(); }
+        else if (a === 'set-art-theme') { state.artThemeMode = act.dataset.artTheme; render(); }
+        else if (a === 'set-height-unit') { state.heightUnit = act.dataset.hu === 'ft' ? 'ft' : 'cm'; render(); }
         else if (a === 'focus-ex') { state.activeExFocus = act.dataset.idx === 'all' ? 'all' : Number(act.dataset.idx); render(); }
         else if (a === 'step-w') { const s = state.activeDraft.exercises[Number(act.dataset.ei)].sets[Number(act.dataset.si)]; s.weightKg = Math.max(0, round1((isValidW(s.weightKg) ? s.weightKg : 0) + parseFloat(act.dataset.delta))); render(); }
         else if (a === 'step-r') { const s = state.activeDraft.exercises[Number(act.dataset.ei)].sets[Number(act.dataset.si)]; s.reps = Math.max(0, s.reps + Number(act.dataset.delta)); render(); }
@@ -3975,13 +4057,23 @@ Example:
           const next = Object.assign({}, state.bodyLog[state.bodyLog.length - 1], { date: '2026-12-27' });
           const r = id => { const el = document.getElementById(id); return el ? parseFloat(el.value) : NaN; };
           const pairs = [
-            ['bl-weight','weight'],['bl-height','height'],
+            ['bl-weight','weight'],
             ['bl-neck','neck'],['bl-shoulders','shoulders'],['bl-chest','chest'],['bl-waist','waist'],['bl-hips','hips'],
             ['bl-bicepL','bicepL'],['bl-bicepR','bicepR'],['bl-forearmL','forearmL'],['bl-forearmR','forearmR'],
             ['bl-wristL','wristL'],['bl-wristR','wristR'],['bl-thighL','thighL'],['bl-thighR','thighR'],
             ['bl-calfL','calfL'],['bl-calfR','calfR'],['bl-ankleL','ankleL'],['bl-ankleR','ankleR'],
           ];
           pairs.forEach(([id, key]) => { const v = r(id); if (!isNaN(v)) next[key] = round1(v); });
+          if (state.heightUnit === 'ft') {
+            const ftV = r('bl-height-ft'), inV = r('bl-height-in');
+            if (!isNaN(ftV) || !isNaN(inV)) {
+              const cur = cmToFtIn(next.height);
+              next.height = ftInToCm(isNaN(ftV) ? cur.ft : ftV, isNaN(inV) ? cur.inches : inV);
+            }
+          } else {
+            const hv = r('bl-height');
+            if (!isNaN(hv)) next.height = round1(hv);
+          }
           const computed = computeBodyMetrics(next);
           if (computed.bodyFatEst !== null) next.bodyFat = computed.bodyFatEst;
           const idx = state.bodyLog.findIndex(x => x.date === '2026-12-27');
@@ -4007,7 +4099,9 @@ Example:
               if (typeof data.restTimerEnabled === 'boolean') state.restTimerEnabled = data.restTimerEnabled;
               if (data.restDefaultSec) state.restDefaultSec = Number(data.restDefaultSec);
               if (data.accent) state.accent = data.accent;
-              if (data.artTheme === 'dark' || data.artTheme === 'light') state.artTheme = data.artTheme;
+              if (data.artThemeMode === 'auto' || data.artThemeMode === 'dark' || data.artThemeMode === 'light') state.artThemeMode = data.artThemeMode;
+              else if (data.artTheme === 'dark' || data.artTheme === 'light') state.artThemeMode = data.artTheme;
+              if (data.heightUnit === 'cm' || data.heightUnit === 'ft') state.heightUnit = data.heightUnit;
               if (data.heatMode) state.heatMode = data.heatMode;
               if (data.bodyType) state.bodyType = data.bodyType;
               if (Array.isArray(data.routines)) { state.routines = data.routines; state.selectedRoutineId = state.routines[0] ? state.routines[0].id : null; }
@@ -4041,8 +4135,19 @@ Example:
         if (e.target.dataset && e.target.dataset.blEst && state.modal && state.modal.type === 'body_log') {
           const base = state.bodyLog[state.bodyLog.length - 1] || {};
           const rd = (id, key) => { const v = parseFloat(document.getElementById(id)?.value); return isNaN(v) ? base[key] : v; };
+          let estHeight = base.height;
+          if (state.heightUnit === 'ft') {
+            const ftV = parseFloat(document.getElementById('bl-height-ft')?.value);
+            const inV = parseFloat(document.getElementById('bl-height-in')?.value);
+            if (!isNaN(ftV) || !isNaN(inV)) {
+              const cur = cmToFtIn(base.height);
+              estHeight = ftInToCm(isNaN(ftV) ? cur.ft : ftV, isNaN(inV) ? cur.inches : inV);
+            }
+          } else {
+            estHeight = rd('bl-height', 'height');
+          }
           const est = computeBodyMetrics({
-            weight: rd('bl-weight', 'weight'), height: rd('bl-height', 'height'),
+            weight: rd('bl-weight', 'weight'), height: estHeight,
             neck: rd('bl-neck', 'neck'), waist: rd('bl-waist', 'waist'), hips: rd('bl-hips', 'hips'),
           });
           const b1 = document.getElementById('bl-est-bmi'); if (b1) b1.textContent = est.bmi !== null ? fmtNum(est.bmi) : '—';

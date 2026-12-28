@@ -19,6 +19,7 @@ class PreferencesRepository(private val context: Context) {
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val ART_THEME = stringPreferencesKey("art_theme")
+        val HEIGHT_UNIT = stringPreferencesKey("height_unit")
         val BODY_FIGURE = stringPreferencesKey("body_figure")
         val HEATMAP_PALETTE = stringPreferencesKey("heatmap_palette")
         val REST_TIMER_ENABLED = booleanPreferencesKey("rest_timer_enabled")
@@ -34,7 +35,8 @@ class PreferencesRepository(private val context: Context) {
             amoledDark = p[Keys.AMOLED_DARK] ?: true,
             dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
             accentPreset = runCatching { AccentPreset.valueOf(p[Keys.ACCENT_PRESET] ?: "") }.getOrDefault(AccentPreset.LIME),
-            artTheme = runCatching { ArtTheme.valueOf(p[Keys.ART_THEME] ?: "") }.getOrDefault(ArtTheme.DARK),
+            artTheme = runCatching { ArtTheme.valueOf(p[Keys.ART_THEME] ?: "") }.getOrDefault(ArtTheme.AUTO),
+            heightUnit = runCatching { HeightUnit.valueOf(p[Keys.HEIGHT_UNIT] ?: "") }.getOrDefault(HeightUnit.CM),
             bodyFigure = runCatching { BodyFigure.valueOf(p[Keys.BODY_FIGURE] ?: "") }.getOrDefault(BodyFigure.MALE),
             heatmapPalette = runCatching { HeatmapPalette.valueOf(p[Keys.HEATMAP_PALETTE] ?: "") }.getOrDefault(HeatmapPalette.RED_HEAT),
             restTimerEnabled = p[Keys.REST_TIMER_ENABLED] ?: false,
@@ -53,6 +55,7 @@ class PreferencesRepository(private val context: Context) {
         it[Keys.ACCENT_PRESET] = preset.name
     }
     suspend fun setArtTheme(theme: ArtTheme) = context.gymFolioDataStore.edit { it[Keys.ART_THEME] = theme.name }
+    suspend fun setHeightUnit(unit: HeightUnit) = context.gymFolioDataStore.edit { it[Keys.HEIGHT_UNIT] = unit.name }
     suspend fun setBodyFigure(figure: BodyFigure) = context.gymFolioDataStore.edit { it[Keys.BODY_FIGURE] = figure.name }
     suspend fun setHeatmapPalette(palette: HeatmapPalette) = context.gymFolioDataStore.edit { it[Keys.HEATMAP_PALETTE] = palette.name }
     suspend fun setRestTimerEnabled(enabled: Boolean) = context.gymFolioDataStore.edit { it[Keys.REST_TIMER_ENABLED] = enabled }

@@ -8,7 +8,8 @@ enum class AccentPreset(val label: String, val darkHex: Long, val lightHex: Long
     ORANGE("Orange", 0xFFFF9F0A, 0xFFD97706),
     PURPLE("Purple", 0xFFBF5AF2, 0xFF7E22CE),
 }
-enum class ArtTheme { DARK, LIGHT }
+enum class ArtTheme { AUTO, DARK, LIGHT }
+enum class HeightUnit { CM, FT }
 enum class BodyFigure { MALE, FEMALE }
 enum class HeatmapPalette { RED_HEAT, ACCENT }
 
@@ -17,7 +18,8 @@ data class AppPreferences(
     val amoledDark: Boolean = true,
     val dynamicColor: Boolean = true,
     val accentPreset: AccentPreset = AccentPreset.LIME,
-    val artTheme: ArtTheme = ArtTheme.DARK,
+    val artTheme: ArtTheme = ArtTheme.AUTO,
+    val heightUnit: HeightUnit = HeightUnit.CM,
     val bodyFigure: BodyFigure = BodyFigure.MALE,
     val heatmapPalette: HeatmapPalette = HeatmapPalette.RED_HEAT,
     val restTimerEnabled: Boolean = false,

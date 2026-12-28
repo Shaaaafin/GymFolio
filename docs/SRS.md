@@ -90,7 +90,7 @@
 - **473** bundled exercises with **aligned 2-frame black & white vector illustrations** (`CC BY-SA 4.0`):
   - **65** original verbatim **Everkinetic** 2-frame pairs (centered horizontally, floor-aligned vertically, pure `#FFF`/`#333` two-tone).
   - **408** **Workout Guide** 2-frame fallback pairs (middle frame dropped to eliminate bold pulsing, `PathFillType.EvenOdd` to eliminate solid-white fill bugs).
-- **Independent Black & White illustration theme** (`Dark` | `Light`) in **Settings**, completely decoupled from the app's Dark/Light theme.
+- **Black & White illustration theme (`Auto` | `Dark` | `Light`)** in **Settings**: defaults to **`Auto`** (follows the app's Dark/Light theme), with manual `Dark` or `Light` override kept sticky when selected.
 - **Smart search** expanding common gym abbreviations (`db`, `bb`, `bw`, `kb`, `tri`, `bi`, `ohp`, `rdl`, `lat`, `delt`, `quad`, `ham`, `glute`, `ab`, `trap`) across name, equipment, group, and primary/secondary muscles.
 - **`Recently used`** strip pinned at top of Workout Builder picker.
 - Full-screen **Exercise Demo** page (`←` back) with animated frames, Pause/Play, form cues, and interactive muscle heatmap.
@@ -139,7 +139,7 @@
   - `Theme`: `System | Light | Dark` (+ **`Pure black (AMOLED)`** switch when Dark is active, no redundant subtitle)
   - `Dynamic color` switch (Android 12+ wallpaper palette extraction)
   - `Accent color`: 5 vibrant presets (`Lime #a3e635`, `Green #30d158`, `Blue #0a84ff`, `Orange #ff9f0a`, `Purple #bf5af2`)
-  - `Exercise illustrations`: `Dark | Light` (independent B&W)
+  - `Exercise illustrations`: `Auto | Dark | Light` (follows app theme on `Auto`, or stays sticky on custom `Dark`/`Light`)
   - `Body figure`: `Male | Female`
   - `Heatmap palette`: `Red heat | Accent`
 - **`Workout`**:
@@ -148,7 +148,8 @@
   - `Export for AI (.md)` (includes profile, measurements, BMI/BF%/Lean/FFMI/WHtR, routines, serial history, PRs, 30d muscle balance)
   - `Back up data (.json)` (versioned `schemaVersion` via SAF)
   - `Restore from backup (.json)` (validated atomically inside single Room `@Transaction`)
-  - `Measurement units`: `Metric (kg · cm)`
+  - `Height unit`: `cm | ft` (display & input in centimeters or feet/inches; stored canonically in `cm` for Body Composition formulas)
+  - `Weight & body`: `Metric (kg · cm)`
 - **`About`**:
   - Clean `GymFolio` title (no version/offline pill) + humble note from **Shafin**
   - Open-source attributions (`MuscleMap` MIT; `Everkinetic` & `Workout Guide` CC BY-SA 4.0)

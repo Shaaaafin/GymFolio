@@ -76,6 +76,7 @@ fun GymFolioApp(
             onDynamicColor = { scope.launch { app.preferences.setDynamicColor(it) } },
             onAccentPreset = { scope.launch { app.preferences.setAccentPreset(it) } },
             onArtTheme = { scope.launch { app.preferences.setArtTheme(it) } },
+            onHeightUnit = { scope.launch { app.preferences.setHeightUnit(it) } },
             onBodyFigure = { scope.launch { app.preferences.setBodyFigure(it) } },
             onHeatmapPalette = { scope.launch { app.preferences.setHeatmapPalette(it) } },
             onRestTimerEnabled = { scope.launch { app.preferences.setRestTimerEnabled(it) } },

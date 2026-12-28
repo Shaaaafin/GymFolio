@@ -42,6 +42,7 @@ import com.shafin.gymfolio.data.prefs.AppPreferences
 import com.shafin.gymfolio.data.prefs.ArtTheme
 import com.shafin.gymfolio.data.prefs.BodyFigure
 import com.shafin.gymfolio.data.prefs.HeatmapPalette
+import com.shafin.gymfolio.data.prefs.HeightUnit
 import com.shafin.gymfolio.data.prefs.ThemeMode
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.components.GymFolioLogo
@@ -56,6 +57,7 @@ fun SettingsScreen(
     onDynamicColor: (Boolean) -> Unit,
     onAccentPreset: (AccentPreset) -> Unit,
     onArtTheme: (ArtTheme) -> Unit,
+    onHeightUnit: (HeightUnit) -> Unit,
     onBodyFigure: (BodyFigure) -> Unit,
     onHeatmapPalette: (HeatmapPalette) -> Unit,
     onRestTimerEnabled: (Boolean) -> Unit,
@@ -221,8 +223,12 @@ fun SettingsScreen(
                 SectionDivider()
                 ToggleRow(
                     title = "Exercise illustrations",
-                    subtitle = "Black & white · independent of theme",
-                    items = listOf(ArtTheme.DARK to "Dark", ArtTheme.LIGHT to "Light"),
+                    subtitle = when (prefs.artTheme) {
+                        ArtTheme.AUTO -> "Follows theme (${if (palette.isDark) "Dark" else "Light"})"
+                        ArtTheme.DARK -> "Always Dark (custom)"
+                        ArtTheme.LIGHT -> "Always Light (custom)"
+                    },
+                    items = listOf(ArtTheme.AUTO to "Auto", ArtTheme.DARK to "Dark", ArtTheme.LIGHT to "Light"),
                     selected = prefs.artTheme,
                     onSelect = onArtTheme,
                 )
@@ -292,6 +298,14 @@ fun SettingsScreen(
                     onExportPlaceholder("SAF JSON restore arrives in Sprint 6")
                 }
                 SectionDivider()
+                ToggleRow(
+                    title = "Height unit",
+                    subtitle = if (prefs.heightUnit == HeightUnit.FT) "Feet & inches (ft / in)" else "Centimeters (cm)",
+                    items = listOf(HeightUnit.CM to "cm", HeightUnit.FT to "ft"),
+                    selected = prefs.heightUnit,
+                    onSelect = onHeightUnit,
+                )
+                SectionDivider()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -299,7 +313,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Measurement units", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Weight & body", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("Metric (kg · cm)", color = palette.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
