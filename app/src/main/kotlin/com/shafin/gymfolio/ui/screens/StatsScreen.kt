@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,23 +53,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shafin.gymfolio.data.HistoryEntryWithExercises
@@ -99,6 +107,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private val STATS_PAGES = listOf("Progress", "Muscles", "Body", "History")
@@ -441,40 +450,38 @@ private fun StatsMusclesPage(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-private val GUIDE_TIPS = linkedMapOf(
-    "neck" to "Just below the larynx (Adam's apple), tape level around the neck.",
-    "shoulders" to "Widest point around both deltoids with arms relaxed at your sides.",
-    "chest" to "Fullest part of chest / nipple line, breathing out naturally.",
-    "waist" to "At the navel, relaxed exhale — key input for US Navy BF%.",
-    "hips" to "Widest point across the glutes with feet together.",
-    "biceps" to "Peak of upper arm (flexed or relaxed — stay consistent).",
-    "forearms" to "Widest part of forearm below the elbow.",
-    "wrists" to "Narrowest point just below the wrist bone.",
-    "thighs" to "Mid-thigh / widest upper leg circumference.",
-    "calves" to "Widest part of lower leg standing evenly.",
-    "ankles" to "Narrowest point above the ankle bone.",
+private data class GuideLandmark(
+    val part: String,
+    val label: String,
+    val isLeft: Boolean,
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val curveDy: Float,
+    val lx: Float,
+    val ly: Float,
+    val tip: String,
 )
 
-private data class TapeLandmark(val yFrac: Float, val xStartFrac: Float, val xEndFrac: Float)
-
-private val GUIDE_LANDMARKS = mapOf(
-    "neck" to TapeLandmark(0.155f, 0.43f, 0.57f),
-    "shoulders" to TapeLandmark(0.21f, 0.27f, 0.73f),
-    "chest" to TapeLandmark(0.285f, 0.35f, 0.65f),
-    "biceps" to TapeLandmark(0.335f, 0.21f, 0.33f),
-    "waist" to TapeLandmark(0.425f, 0.37f, 0.63f),
-    "forearms" to TapeLandmark(0.44f, 0.14f, 0.26f),
-    "hips" to TapeLandmark(0.505f, 0.34f, 0.66f),
-    "wrists" to TapeLandmark(0.535f, 0.10f, 0.20f),
-    "thighs" to TapeLandmark(0.625f, 0.34f, 0.50f),
-    "calves" to TapeLandmark(0.815f, 0.35f, 0.48f),
-    "ankles" to TapeLandmark(0.93f, 0.37f, 0.47f),
+private val GUIDE_LANDMARKS = listOf(
+    GuideLandmark("neck", "Neck", true, 324f, 278f, 402f, 278f, 14f, 118f, 255f, "Neck — Wrap tape around mid-neck just below the Adam’s apple, standing relaxed."),
+    GuideLandmark("shoulders", "Shoulders", true, 192f, 346f, 526f, 346f, 22f, 118f, 340f, "Shoulders — Wrap all the way around both outer delts at the widest line, arms down."),
+    GuideLandmark("chest", "Chest", true, 258f, 394f, 473f, 394f, 16f, 118f, 432f, "Chest — Keep tape level across the fullest part of your pecs after a normal exhale."),
+    GuideLandmark("waist", "Waist", true, 266f, 574f, 462f, 574f, 14f, 118f, 565f, "Waist — Measure the narrowest torso point or straight across your navel consistently."),
+    GuideLandmark("hips", "Hips", true, 254f, 668f, 474f, 668f, 16f, 118f, 688f, "Hips / Glutes — Wrap around the widest point of hips and glutes with feet together."),
+    GuideLandmark("calves", "Calves", true, 248f, 1086f, 324f, 1086f, 10f, 118f, 1085f, "Calves — Wrap across the widest belly of the lower leg while standing evenly."),
+    GuideLandmark("biceps", "Biceps", false, 482f, 454f, 548f, 444f, 10f, 608f, 428f, "Biceps — Measure around the peak of the upper arm (both L & R, flexed or relaxed)."),
+    GuideLandmark("forearms", "Forearms", false, 518f, 566f, 582f, 550f, 8f, 608f, 560f, "Forearms — Wrap around the thickest upper portion just below the elbow."),
+    GuideLandmark("wrists", "Wrists", false, 569f, 690f, 612f, 678f, 6f, 608f, 690f, "Wrists — Measure the narrowest band just above the wrist bone toward your hand."),
+    GuideLandmark("thighs", "Thighs", false, 380f, 794f, 484f, 794f, 12f, 608f, 825f, "Thighs — Wrap around the widest upper leg, or a fixed 15 cm above the kneecap."),
+    GuideLandmark("ankles", "Ankles", false, 416f, 1248f, 462f, 1248f, 6f, 608f, 1235f, "Ankles — Wrap around the narrowest point just above the ankle bone."),
 )
 
 /**
- * Always-visible Body Measurement Guide with interactive body silhouette + horizontal tape lines.
+ * Always-visible Body Measurement Guide matching the original labeled anatomical diagram:
+ * curved tape bands, perpendicular end ticks, leader lines, and tappable side pill labels.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BodyMeasurementGuideCard(
     bodyPaths: BodyFigurePaths?,
@@ -483,11 +490,20 @@ private fun BodyMeasurementGuideCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = GymFolioThemeDefaults.palette
+    val textMeasurer = rememberTextMeasurer()
     val silColor = if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color(0xFFD1D5DB)
     val strokeColor = if (palette.isDark) Color.Black.copy(alpha = 0.48f) else Color(0x33111827)
-    val inactiveLine = palette.labelTertiary.copy(alpha = 0.35f)
-    val accentLine = palette.accent
-    val accentGlow = palette.accent.copy(alpha = 0.22f)
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
+    val activeLandmark = remember(activePart) {
+        GUIDE_LANDMARKS.firstOrNull { it.part == activePart } ?: GUIDE_LANDMARKS.first()
+    }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Reference guide coordinate space matching demo/index.html renderMeasurementGuideSvg
+    val vbMinX = -195f
+    val vbMinY = 110f
+    val vbW = 1117f
+    val vbH = 1250f
 
     Column(
         modifier = modifier
@@ -499,15 +515,13 @@ private fun BodyMeasurementGuideCard(
     ) {
         Column {
             Text("Where to measure", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text("Tap a landmark for tape placement", color = palette.labelSecondary, fontSize = 11.sp)
+            Text("Tap any label to highlight the tape band", color = palette.labelSecondary, fontSize = 11.sp)
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(230.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.surfaceHigh),
+                .height(280.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (bodyPaths == null) {
@@ -516,84 +530,161 @@ private fun BodyMeasurementGuideCard(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 8.dp)
+                        .onSizeChanged { canvasSize = it }
+                        .pointerInput(canvasSize) {
+                            detectTapGestures { tap ->
+                                if (canvasSize.width == 0 || canvasSize.height == 0) return@detectTapGestures
+                                val w = canvasSize.width.toFloat()
+                                val h = canvasSize.height.toFloat()
+                                val sc = minOf(w / vbW, h / vbH)
+                                val ox = (w - vbW * sc) / 2f - vbMinX * sc
+                                val oy = (h - vbH * sc) / 2f - vbMinY * sc
+                                val vx = (tap.x - ox) / sc
+                                val vy = (tap.y - oy) / sc
+                                val hit = GUIDE_LANDMARKS.firstOrNull { lm ->
+                                    val rectX = if (lm.isLeft) lm.lx - 210f else lm.lx
+                                    val inPill = vx in (rectX - 24f)..(rectX + 234f) && vy in (lm.ly - 48f)..(lm.ly + 48f)
+                                    val midX = (lm.x1 + lm.x2) / 2f
+                                    val midY = (lm.y1 + lm.y2) / 2f + lm.curveDy
+                                    val nearBand = hypot(vx - midX, vy - midY) <= 48f
+                                    inPill || nearBand
+                                }
+                                if (hit != null) onSelectPart(hit.part)
+                            }
+                        }
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
                 ) {
+                    val sc = minOf(size.width / vbW, size.height / vbH)
+                    val ox = (size.width - vbW * sc) / 2f - vbMinX * sc
+                    val oy = (size.height - vbH * sc) / 2f - vbMinY * sc
+
+                    // Map bodyPaths.front into the male-front reference box (0, 95, 727, 1280)
                     val side = bodyPaths.front
-                    val vb = side.viewBox
-                    val sc = minOf(size.width / vb.width, size.height / vb.height)
-                    val ox = (size.width - vb.width * sc) / 2f - vb.minX * sc
-                    val oy = (size.height - vb.height * sc) / 2f - vb.minY * sc
+                    val bvb = side.viewBox
+                    val bodySc = minOf(727f / bvb.width, 1280f / bvb.height)
+                    val bodyOx = (727f - bvb.width * bodySc) / 2f - bvb.minX * bodySc
+                    val bodyOy = 95f + (1280f - bvb.height * bodySc) / 2f - bvb.minY * bodySc
 
                     translate(ox, oy) {
                         scale(sc, sc, pivot = Offset.Zero) {
-                            for ((_, paths) in side.muscles) {
-                                for (p in paths) {
-                                    drawPath(path = p, color = silColor)
-                                    drawPath(path = p, color = strokeColor, style = Stroke(width = 1.6f))
+                            translate(bodyOx, bodyOy) {
+                                scale(bodySc, bodySc, pivot = Offset.Zero) {
+                                    for ((_, paths) in side.muscles) {
+                                        for (p in paths) {
+                                            drawPath(path = p, color = silColor)
+                                            drawPath(path = p, color = strokeColor, style = Stroke(width = 1.2f / bodySc))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    val bodyLeft = (size.width - vb.width * sc) / 2f
-                    val bodyTop = (size.height - vb.height * sc) / 2f
-                    val bodyW = vb.width * sc
-                    val bodyH = vb.height * sc
+                    // Draw inactive landmarks first, active landmark on top
+                    val ordered = GUIDE_LANDMARKS.filter { it.part != activePart } +
+                        GUIDE_LANDMARKS.filter { it.part == activePart }
 
-                    // Inactive guide lines
-                    GUIDE_LANDMARKS.forEach { (part, lm) ->
-                        if (part != activePart) {
-                            val y = bodyTop + lm.yFrac * bodyH
-                            val x1 = bodyLeft + lm.xStartFrac * bodyW
-                            val x2 = bodyLeft + lm.xEndFrac * bodyW
-                            drawLine(
-                                color = inactiveLine,
-                                start = Offset(x1, y),
-                                end = Offset(x2, y),
-                                strokeWidth = 1.4.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
+                    val labelFontSizeSp = (36f * sc / density).sp
+
+                    ordered.forEach { lm ->
+                        val on = lm.part == activePart
+                        val bandColor = if (on) palette.accent else palette.labelSecondary
+                        val leaderColor = if (on) palette.accent else palette.labelTertiary
+                        val pillBg = if (on) palette.accent else palette.surfaceHigh
+                        val pillStroke = if (on) palette.accent else palette.hairline
+                        val txtColor = if (on) palette.onAccent else palette.label
+
+                        val midX = (lm.x1 + lm.x2) / 2f
+                        val midY = (lm.y1 + lm.y2) / 2f + lm.curveDy
+                        val ax = if (lm.isLeft) lm.x1 else lm.x2
+                        val ay = if (lm.isLeft) lm.y1 else lm.y2
+                        val lineEndX = if (lm.isLeft) lm.lx + 10f else lm.lx - 10f
+                        val dx = lm.x2 - lm.x1
+                        val dy = lm.y2 - lm.y1
+                        val len = hypot(dx, dy).coerceAtLeast(1f)
+                        val capLen = if (on) 13f else 8f
+                        val nx = (-dy / len) * capLen
+                        val ny = (dx / len) * capLen
+
+                        translate(ox, oy) {
+                            scale(sc, sc, pivot = Offset.Zero) {
+                                val bandPath = Path().apply {
+                                    moveTo(lm.x1, lm.y1)
+                                    quadraticTo(midX, midY, lm.x2, lm.y2)
+                                }
+                                drawPath(
+                                    path = bandPath,
+                                    color = if (on) bandColor else bandColor.copy(alpha = 0.62f),
+                                    style = Stroke(
+                                        width = if (on) 11f else 4.5f,
+                                        cap = StrokeCap.Round,
+                                        pathEffect = if (on) null else dashEffect,
+                                    ),
+                                )
+                                drawLine(
+                                    color = if (on) bandColor else bandColor.copy(alpha = 0.7f),
+                                    start = Offset(lm.x1 - nx, lm.y1 - ny),
+                                    end = Offset(lm.x1 + nx, lm.y1 + ny),
+                                    strokeWidth = if (on) 7f else 3.5f,
+                                    cap = StrokeCap.Round,
+                                )
+                                drawLine(
+                                    color = if (on) bandColor else bandColor.copy(alpha = 0.7f),
+                                    start = Offset(lm.x2 - nx, lm.y2 - ny),
+                                    end = Offset(lm.x2 + nx, lm.y2 + ny),
+                                    strokeWidth = if (on) 7f else 3.5f,
+                                    cap = StrokeCap.Round,
+                                )
+                                drawLine(
+                                    color = if (on) leaderColor else leaderColor.copy(alpha = 0.6f),
+                                    start = Offset(ax, ay),
+                                    end = Offset(lineEndX, lm.ly),
+                                    strokeWidth = if (on) 4.5f else 2.2f,
+                                    cap = StrokeCap.Round,
+                                )
+                            }
                         }
-                    }
 
-                    // Active tape line with glow + endpoint markers
-                    GUIDE_LANDMARKS[activePart]?.let { lm ->
-                        val y = bodyTop + lm.yFrac * bodyH
-                        val x1 = bodyLeft + lm.xStartFrac * bodyW
-                        val x2 = bodyLeft + lm.xEndFrac * bodyW
-                        drawLine(
-                            color = accentGlow,
-                            start = Offset(x1, y),
-                            end = Offset(x2, y),
-                            strokeWidth = 9.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                        drawLine(
-                            color = accentLine,
-                            start = Offset(x1, y),
-                            end = Offset(x2, y),
-                            strokeWidth = 3.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                        drawCircle(color = accentLine, radius = 4.5.dp.toPx(), center = Offset(x1, y))
-                        drawCircle(color = accentLine, radius = 4.5.dp.toPx(), center = Offset(x2, y))
-                    }
-                }
-            }
-        }
+                        // Pill + centered label in screen space for crisp borders and native text
+                        val rectX = if (lm.isLeft) lm.lx - 210f else lm.lx
+                        val rectY = lm.ly - 32f
+                        val px = ox + rectX * sc
+                        val py = oy + rectY * sc
+                        val pw = 210f * sc
+                        val ph = 62f * sc
+                        val pr = 18f * sc
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            GUIDE_TIPS.keys.forEach { part ->
-                val on = activePart == part
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (on) palette.accent else palette.surfaceHigh)
-                        .clickable { onSelectPart(part) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(part.replaceFirstChar { it.uppercase() }, color = if (on) palette.onAccent else palette.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        drawRoundRect(
+                            color = pillBg,
+                            topLeft = Offset(px, py),
+                            size = Size(pw, ph),
+                            cornerRadius = CornerRadius(pr, pr),
+                        )
+                        drawRoundRect(
+                            color = pillStroke,
+                            topLeft = Offset(px, py),
+                            size = Size(pw, ph),
+                            cornerRadius = CornerRadius(pr, pr),
+                            style = Stroke(width = (if (on) 3f else 2f) * sc),
+                        )
+
+                        val measured = textMeasurer.measure(
+                            text = lm.label,
+                            style = TextStyle(
+                                color = txtColor,
+                                fontSize = labelFontSizeSp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            maxLines = 1,
+                        )
+                        drawText(
+                            textLayoutResult = measured,
+                            topLeft = Offset(
+                                x = px + (pw - measured.size.width) / 2f,
+                                y = py + (ph - measured.size.height) / 2f,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -603,9 +694,9 @@ private fun BodyMeasurementGuideCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(palette.accentSoft)
-                .padding(10.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
         ) {
-            Text(GUIDE_TIPS[activePart].orEmpty(), color = palette.accentInk, fontSize = 12.sp)
+            Text(activeLandmark.tip, color = palette.accentInk, fontSize = 12.sp)
         }
     }
 }
