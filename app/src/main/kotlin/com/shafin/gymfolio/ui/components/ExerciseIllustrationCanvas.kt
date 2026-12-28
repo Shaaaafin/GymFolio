@@ -58,7 +58,13 @@ fun ExerciseIllustration(
     val fgColor = if (artIsDark) Color.White else Color.Black
 
     var customBitmap by remember(customMediaUri) { mutableStateOf<ImageBitmap?>(null) }
-    var vectors by remember(artKey) { mutableStateOf<ParsedExerciseVectors?>(null) }
+    var thumbBitmap by remember(artKey, artIsDark, animate) {
+        mutableStateOf(
+            if (!animate && !artKey.isNullOrBlank()) assetCatalog.getCachedThumbnail(artKey, artIsDark)
+            else null,
+        )
+    }
+    var vectors by remember(artKey, animate) { mutableStateOf<ParsedExerciseVectors?>(null) }
     var frameIndex by remember(artKey) { mutableIntStateOf(0) }
 
     LaunchedEffect(customMediaUri) {
@@ -77,10 +83,22 @@ fun ExerciseIllustration(
         }
     }
 
-    LaunchedEffect(artKey) {
-        vectors = if (!artKey.isNullOrBlank()) assetCatalog.loadParsedVectors(artKey) else null
-        frameIndex = 0
-        onFrameChanged?.invoke(0, vectors?.frameCount ?: 0)
+    LaunchedEffect(artKey, artIsDark, animate, customMediaUri) {
+        if (!customMediaUri.isNullOrBlank()) return@LaunchedEffect
+        if (artKey.isNullOrBlank()) {
+            thumbBitmap = null
+            vectors = null
+            return@LaunchedEffect
+        }
+        if (!animate) {
+            if (thumbBitmap == null) {
+                thumbBitmap = assetCatalog.loadThumbnailBitmap(artKey, artIsDark)
+            }
+        } else {
+            vectors = assetCatalog.loadParsedVectors(artKey)
+            frameIndex = 0
+            onFrameChanged?.invoke(0, vectors?.frameCount ?: 0)
+        }
     }
 
     val totalFrames = vectors?.frameCount ?: 0
@@ -101,6 +119,7 @@ fun ExerciseIllustration(
         contentAlignment = Alignment.Center,
     ) {
         val bmp = customBitmap
+        val thumb = thumbBitmap
         val vec = vectors
         when {
             bmp != null -> {
@@ -111,7 +130,15 @@ fun ExerciseIllustration(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            vec != null -> {
+            !animate && thumb != null -> {
+                Image(
+                    bitmap = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            animate && vec != null -> {
                 val safeIdx = if (vec.frameCount > 0) frameIndex % vec.frameCount else 0
                 Canvas(
                     modifier = Modifier

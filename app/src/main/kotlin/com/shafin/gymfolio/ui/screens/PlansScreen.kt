@@ -81,7 +81,7 @@ fun PlansScreen(
     onSelectRoutine: (String) -> Unit,
     onOpenNewRoutine: () -> Unit,
     onAddWorkout: (String) -> Unit,
-    onEditWorkout: (String, WorkoutDayWithExercises) -> Unit,
+    onOpenWorkout: (String, WorkoutDayWithExercises) -> Unit,
     onStartWorkout: (WorkoutDayWithExercises) -> Unit,
     onRenameRoutine: (String, String) -> Unit,
     onSetDefaultRoutine: (String) -> Unit,
@@ -147,7 +147,7 @@ fun PlansScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Horizontal routine selector strip
-        item(key = "routine_chips") {
+        item(key = "routine_chips", contentType = "routine_chips") {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -189,7 +189,7 @@ fun PlansScreen(
         }
 
         // Selected routine title row with hidden pen options button
-        item(key = "selected_header") {
+        item(key = "selected_header", contentType = "selected_header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -240,7 +240,7 @@ fun PlansScreen(
         }
 
         if (selected.days.isEmpty()) {
-            item(key = "no_days") {
+            item(key = "no_days", contentType = "empty") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -256,12 +256,18 @@ fun PlansScreen(
                 }
             }
         } else {
-            itemsIndexed(selected.days, key = { _, d -> d.day.id }) { idx, dayModel ->
+            itemsIndexed(
+                items = selected.days,
+                key = { _, d -> d.day.id },
+                contentType = { _, _ -> "workout_day_card" },
+            ) { idx, dayModel ->
                 val isNext = selected.routine.isDefault && idx == nextInfo.index
-                val summary = dayModel.exercises.joinToString(" · ") {
-                    exerciseNames[it.entity.exerciseId] ?: it.entity.exerciseId
+                val summary = remember(dayModel.exercises, exerciseNames) {
+                    dayModel.exercises.joinToString(" · ") {
+                        exerciseNames[it.entity.exerciseId] ?: it.entity.exerciseId
+                    }
                 }
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
@@ -271,10 +277,15 @@ fun PlansScreen(
                             if (isNext) Modifier.border(1.2.dp, palette.accent, RoundedCornerShape(22.dp))
                             else Modifier,
                         )
+                        .clickable { onOpenWorkout(selected.routine.id, dayModel) }
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -330,36 +341,27 @@ fun PlansScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.accent)
-                                .clickable { onStartWorkout(dayModel) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("Start", color = palette.onAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.surfaceHigh)
-                                .clickable { onEditWorkout(selected.routine.id, dayModel) }
-                                .padding(horizontal = 20.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("Edit", color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(palette.accentSoft)
+                            .clickable { onStartWorkout(dayModel) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = GymFolioIcons.Play,
+                            contentDescription = "Quick start ${dayModel.day.name}",
+                            tint = palette.accentInk,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }
         }
 
         // Single bottom "+ Add Workout" button
-        item(key = "add_workout_btn") {
+        item(key = "add_workout_btn", contentType = "add_workout_btn") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

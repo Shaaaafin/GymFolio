@@ -1155,11 +1155,11 @@ private fun SingleMonthCalendar(
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(palette.surfaceHigh).clickable(onClick = onPrev), contentAlignment = Alignment.Center) {
-                Text("‹", color = palette.label, fontSize = 18.sp)
+                Icon(GymFolioIcons.ChevronLeft, contentDescription = "Previous month", tint = palette.label, modifier = Modifier.size(18.dp))
             }
             Text(title, color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(palette.surfaceHigh).clickable(onClick = onNext), contentAlignment = Alignment.Center) {
-                Text("›", color = palette.label, fontSize = 18.sp)
+                Icon(GymFolioIcons.ChevronRight, contentDescription = "Next month", tint = palette.label, modifier = Modifier.size(18.dp))
             }
         }
         val rows = ((firstDayOffset + daysInMonth + 6) / 7)

@@ -215,7 +215,7 @@ fun ExercisesScreen(
             }
         }
 
-        items(shown, key = { it.id }) { ex ->
+        items(shown, key = { it.id }, contentType = { "exercise_row" }) { ex ->
             val primaryNames = remember(ex.id, parsedMusclesById) {
                 parsedMusclesById[ex.id]?.first.orEmpty()
                     .joinToString(", ") { MuscleMapMapping.displayNameFor(MuscleMapMapping.mapTagToSlugs(it).firstOrNull() ?: it).substringBefore(' ') }
@@ -402,7 +402,23 @@ fun ExerciseDemoScreen(
                         .clickable { paused = !paused }
                         .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
-                    Text(if (paused) "▶ Play" else "⏸ Pause", color = palette.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (paused) GymFolioIcons.Play else GymFolioIcons.Pause,
+                            contentDescription = null,
+                            tint = palette.label,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (paused) "Play" else "Pause",
+                            color = palette.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
 

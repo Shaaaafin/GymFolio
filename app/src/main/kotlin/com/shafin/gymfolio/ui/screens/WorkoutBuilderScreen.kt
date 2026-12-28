@@ -511,8 +511,8 @@ fun WorkoutBuilderScreen(
                 }
             }
 
-            // Exercise Picker (Smart Search + Recently used)
-            item(key = "picker") {
+            // Exercise Picker (Smart Search + Recently used + truly lazy rows)
+            item(key = "picker_header", contentType = "picker_header") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -596,53 +596,61 @@ fun WorkoutBuilderScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
 
-                        shownExercises.forEach { ex ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(palette.surfaceHigh)
-                                    .clickable { addExercise(ex) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(ex.name, color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${ex.equipment} · ${ex.muscleGroup}", color = palette.labelTertiary, fontSize = 11.sp)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "+ Add",
-                                    color = palette.accentInk,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(palette.accentSoft)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
+            if (pickerExpanded) {
+                items(
+                    items = shownExercises,
+                    key = { "pick_${it.id}" },
+                    contentType = { "picker_row" },
+                ) { ex ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.cardSurface)
+                            .clickable { addExercise(ex) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(ex.name, color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${ex.equipment} · ${ex.muscleGroup}", color = palette.labelTertiary, fontSize = 11.sp)
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "+ Add",
+                            color = palette.accentInk,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.accentSoft)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
 
-                        if (filteredExercises.size > shownExercises.size) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.surfaceHigh)
-                                    .clickable { visibleCount += 40 },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "Show more (${filteredExercises.size - shownExercises.size} left)",
-                                    color = palette.accentInk,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                if (filteredExercises.size > shownExercises.size) {
+                    item(key = "picker_more", contentType = "picker_more") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.surfaceHigh)
+                                .clickable { visibleCount += 40 },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Show more (${filteredExercises.size - shownExercises.size} left)",
+                                color = palette.accentInk,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }

@@ -212,6 +212,54 @@ object GymFolioIcons {
         }
     }
 
+    val Pause: ImageVector by lazy {
+        strokeIcon("Pause") {
+            path(fill = SolidColor(Color.Black)) {
+                // Left rounded bar (x: 6..10, y: 5..19)
+                moveTo(7.2f, 5f)
+                horizontalLineTo(8.8f)
+                curveTo(9.46f, 5f, 10f, 5.54f, 10f, 6.2f)
+                verticalLineTo(17.8f)
+                curveTo(10f, 18.46f, 9.46f, 19f, 8.8f, 19f)
+                horizontalLineTo(7.2f)
+                curveTo(6.54f, 19f, 6f, 18.46f, 6f, 17.8f)
+                verticalLineTo(6.2f)
+                curveTo(6f, 5.54f, 6.54f, 5f, 7.2f, 5f)
+                close()
+                // Right rounded bar (x: 14..18, y: 5..19)
+                moveTo(15.2f, 5f)
+                horizontalLineTo(16.8f)
+                curveTo(17.46f, 5f, 18f, 5.54f, 18f, 6.2f)
+                verticalLineTo(17.8f)
+                curveTo(18f, 18.46f, 17.46f, 19f, 16.8f, 19f)
+                horizontalLineTo(15.2f)
+                curveTo(14.54f, 19f, 14f, 18.46f, 14f, 17.8f)
+                verticalLineTo(6.2f)
+                curveTo(14f, 5.54f, 14.54f, 5f, 15.2f, 5f)
+                close()
+            }
+        }
+    }
+
+    val Expand: ImageVector by lazy {
+        strokeIcon("Expand") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // Top-right corner arrow
+                moveTo(14f, 4f); horizontalLineTo(20f); verticalLineTo(10f)
+                moveTo(20f, 4f); lineTo(13.5f, 10.5f)
+                // Bottom-left corner arrow
+                moveTo(10f, 20f); horizontalLineTo(4f); verticalLineTo(14f)
+                moveTo(4f, 20f); lineTo(10.5f, 13.5f)
+            }
+        }
+    }
+
     val Check: ImageVector by lazy {
         strokeIcon("Check") {
             path(
@@ -222,6 +270,20 @@ object GymFolioIcons {
                 strokeLineJoin = StrokeJoin.Round,
             ) {
                 moveTo(20f, 6f); lineTo(9f, 17f); lineTo(4f, 12f)
+            }
+        }
+    }
+
+    val ChevronLeft: ImageVector by lazy {
+        strokeIcon("ChevronLeft") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(15f, 18f); lineTo(9f, 12f); lineTo(15f, 6f)
             }
         }
     }

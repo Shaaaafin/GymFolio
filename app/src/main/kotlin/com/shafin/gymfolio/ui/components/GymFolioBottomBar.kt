@@ -31,8 +31,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.shafin.gymfolio.domain.ActiveWorkoutLogic
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,14 +74,14 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 fun GymFolioBottomBar(
     currentTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
-    hasActiveDraft: Boolean,
-    elapsedText: String,
+    startedAtMs: Long?,
     onStartClick: () -> Unit,
     onStartLongClick: () -> Unit = {},
     onResumeClick: () -> Unit,
     onEndClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val hasActiveDraft = startedAtMs != null
     val palette = GymFolioThemeDefaults.palette
     val centerSpacerWidth by animateDpAsState(
         targetValue = if (hasActiveDraft) 112.dp else 72.dp,
@@ -105,19 +110,37 @@ fun GymFolioBottomBar(
             TabItem(MainTab.EXERCISES, currentTab == MainTab.EXERCISES, Modifier.weight(1f)) { onSelectTab(MainTab.EXERCISES) }
         }
 
-        // Center bottom label ("Start" or live stopwatch timer)
+        // Center bottom label ("Start" or isolated live stopwatch timer)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 8.dp),
         ) {
-            Text(
-                text = if (hasActiveDraft) elapsedText else "Start",
-                color = palette.accentInk,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-            )
+            if (startedAtMs != null) {
+                var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(startedAtMs) {
+                    while (true) {
+                        nowMs = System.currentTimeMillis()
+                        delay(1000L)
+                    }
+                }
+                val elapsedText = ActiveWorkoutLogic.formatElapsed(((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L))
+                Text(
+                    text = elapsedText,
+                    color = palette.accentInk,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            } else {
+                Text(
+                    text = "Start",
+                    color = palette.accentInk,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
         }
 
         // Raised center Start circle or slash-split Resume / End capsule (half above top edge)

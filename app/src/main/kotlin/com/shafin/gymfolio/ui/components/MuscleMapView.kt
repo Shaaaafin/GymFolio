@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -120,6 +121,7 @@ fun MuscleMapView(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .onSizeChanged { canvasSize = it }
                 .then(
                     if (onTapMuscle != null) {
@@ -182,7 +184,12 @@ fun MuscleMapView(
                     .clickable(onClick = onExpand),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("⤢", color = palette.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Icon(
+                    imageVector = GymFolioIcons.Expand,
+                    contentDescription = "Expand muscle map",
+                    tint = palette.label,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }

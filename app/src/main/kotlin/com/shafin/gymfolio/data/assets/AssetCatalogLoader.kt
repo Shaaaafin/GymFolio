@@ -1,9 +1,15 @@
 package com.shafin.gymfolio.data.assets
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -83,6 +89,7 @@ class AssetCatalogLoader(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val animCache = LruCache<String, ExerciseAnimData>(64)
     private val vectorCache = LruCache<String, ParsedExerciseVectors>(64)
+    private val thumbnailCache = LruCache<String, ImageBitmap>(160)
     private val packMutex = Mutex()
 
     @Volatile
@@ -231,6 +238,63 @@ class AssetCatalogLoader(private val context: Context) {
         }
         animCache.put(artKey, parsed)
         parsed
+    }
+
+    fun getCachedThumbnail(artKey: String, artIsDark: Boolean): ImageBitmap? =
+        thumbnailCache.get("$artKey:$artIsDark")
+
+    suspend fun loadThumbnailBitmap(
+        artKey: String,
+        artIsDark: Boolean,
+        sizePx: Int = 144,
+    ): ImageBitmap? = withContext(Dispatchers.Default) {
+        val cacheKey = "$artKey:$artIsDark"
+        thumbnailCache.get(cacheKey)?.let { return@withContext it }
+        val vec = loadParsedVectors(artKey) ?: return@withContext null
+        if (vec.frameCount <= 0) return@withContext null
+        runCatching {
+            val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val bgInt = if (artIsDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            val fgInt = if (artIsDark) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            canvas.drawColor(bgInt)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+            val pad = sizePx * 0.1f
+            val avail = sizePx - pad * 2f
+            canvas.save()
+            when (vec) {
+                is ParsedExerciseVectors.Monochrome -> {
+                    val sc = avail / 512f
+                    val ox = pad + (avail - 512f * sc) / 2f
+                    val oy = pad + (avail - 512f * sc) / 2f
+                    canvas.translate(ox, oy)
+                    canvas.scale(sc, sc)
+                    paint.color = fgInt
+                    canvas.drawPath(vec.frames[0].asAndroidPath(), paint)
+                }
+                is ParsedExerciseVectors.Everkinetic -> {
+                    if (vec.width <= 0f || vec.height <= 0f) {
+                        canvas.restore()
+                        return@withContext null
+                    }
+                    val sc = minOf(avail / vec.width, avail / vec.height)
+                    val ox = pad + (avail - vec.width * sc) / 2f
+                    val oy = pad + (avail - vec.height * sc) / 2f
+                    val frame = vec.frames[0]
+                    canvas.translate(ox, oy)
+                    canvas.scale(sc, sc)
+                    canvas.translate(frame.tx, frame.ty)
+                    for (layer in frame.layers) {
+                        paint.color = if (layer.isBackground) bgInt else fgInt
+                        canvas.drawPath(layer.path.asAndroidPath(), paint)
+                    }
+                }
+            }
+            canvas.restore()
+            bitmap.asImageBitmap().also { thumbnailCache.put(cacheKey, it) }
+        }.getOrNull()
     }
 
     suspend fun loadParsedVectors(artKey: String): ParsedExerciseVectors? = withContext(Dispatchers.Default) {

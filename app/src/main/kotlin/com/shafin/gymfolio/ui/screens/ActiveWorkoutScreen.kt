@@ -95,8 +95,8 @@ import kotlin.math.roundToInt
 @Composable
 fun ActiveWorkoutScreen(
     payload: ActiveWorkoutPayload,
-    elapsedSec: Long,
-    restRemainingSec: Long,
+    startedAtMs: Long,
+    restEndAtMs: Long?,
     exercisesById: Map<String, ExerciseEntity>,
     bodyPaths: BodyFigurePaths? = null,
     isRedHeat: Boolean = true,
@@ -113,6 +113,16 @@ fun ActiveWorkoutScreen(
     val palette = GymFolioThemeDefaults.palette
     val haptics = LocalHapticFeedback.current
     val json = remember { Json { ignoreUnknownKeys = true } }
+
+    var nowMs by remember(startedAtMs) { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAtMs, restEndAtMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+    val elapsedSec = ((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L)
+    val restRemainingSec = restEndAtMs?.let { ((it - nowMs) / 1000L).coerceAtLeast(0L) } ?: 0L
 
     var menuOpen by remember { mutableStateOf(false) }
     var summaryVisible by remember { mutableStateOf(true) }
@@ -1007,12 +1017,32 @@ fun QuickStartPickerSheet(
                             Text(d.day.name, color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text("${d.exercises.size} exercises · ${d.totalSets} sets", color = palette.labelSecondary, fontSize = 11.sp)
                         }
-                        Text(
-                            text = if (isNext) "Up next ▶" else "Start",
-                            color = if (isNext) palette.accentInk else palette.labelSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        if (isNext) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Up next",
+                                    color = palette.accentInk,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Icon(
+                                    imageVector = GymFolioIcons.Play,
+                                    contentDescription = null,
+                                    tint = palette.accentInk,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Start",
+                                color = palette.labelSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }

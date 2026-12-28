@@ -3,6 +3,7 @@ package com.shafin.gymfolio.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -10,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,13 +92,13 @@ import com.shafin.gymfolio.ui.screens.QuickStartPickerSheet
 import com.shafin.gymfolio.ui.screens.SettingsScreen
 import com.shafin.gymfolio.ui.screens.StatsScreen
 import com.shafin.gymfolio.ui.screens.WorkoutBuilderScreen
+import com.shafin.gymfolio.ui.screens.WorkoutDetailScreen
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -106,6 +108,7 @@ private sealed interface FullscreenOverlay {
     data object NewRoutine : FullscreenOverlay
     data object ActiveWorkout : FullscreenOverlay
     data object BodyLog : FullscreenOverlay
+    data class WorkoutDetail(val routineId: String, val dayId: String) : FullscreenOverlay
     data class ExerciseDemo(val exercise: ExerciseEntity) : FullscreenOverlay
     data class WorkoutBuilder(
         val routineId: String,
@@ -144,7 +147,7 @@ fun GymFolioApp(
     val bodyLogs by app.repository.observeBodyMeasurements().collectAsState(initial = emptyList())
     val recentIds by app.repository.observeRecentExerciseIds().collectAsState(initial = emptyList())
     val activeDraftEntity by app.repository.observeActiveDraft().collectAsState(initial = null)
-    val json = remember { Json { ignoreUnknownKeys = true } }
+    val json = remember { kotlinx.serialization.json.Json { ignoreUnknownKeys = true } }
 
     val activePayload = remember(activeDraftEntity?.payloadJson) {
         activeDraftEntity?.payloadJson?.let(ActiveWorkoutLogic::decodePayload)
@@ -169,7 +172,8 @@ fun GymFolioApp(
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var statsInitialPage by remember { mutableStateOf(0) }
     var selectedRoutineId by remember { mutableStateOf<String?>(null) }
-    var overlay by remember { mutableStateOf<FullscreenOverlay?>(null) }
+    var overlayStack by remember { mutableStateOf<List<FullscreenOverlay>>(emptyList()) }
+    val currentOverlay = overlayStack.lastOrNull()
     var showQuickPicker by remember { mutableStateOf(false) }
     var showEndSheet by remember { mutableStateOf(false) }
     var showCustomExerciseSheet by remember { mutableStateOf(false) }
@@ -178,7 +182,20 @@ fun GymFolioApp(
     var muscleSheetState by remember { mutableStateOf<MuscleSheetState?>(null) }
     var bodyPaths by remember { mutableStateOf<BodyFigurePaths?>(null) }
     var celebration by remember { mutableStateOf<CompletedWorkoutSummary?>(null) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    fun pushOverlay(next: FullscreenOverlay) {
+        overlayStack = overlayStack + next
+    }
+
+    fun popOverlay() {
+        if (overlayStack.isNotEmpty()) {
+            overlayStack = overlayStack.dropLast(1)
+        }
+    }
+
+    fun replaceOverlays(next: FullscreenOverlay?) {
+        overlayStack = if (next == null) emptyList() else listOf(next)
+    }
 
     val artIsDark = when (prefs.artTheme) {
         ArtTheme.AUTO -> palette.isDark
@@ -187,16 +204,20 @@ fun GymFolioApp(
     }
     val isRedHeat = prefs.heatmapPalette == HeatmapPalette.RED_HEAT
 
-    val weeklyBreakdown = remember(fullHistory, exercisesById) {
+    val weeklyBreakdown = remember(fullHistory, exercisesById, parsedMusclesById) {
         val cutoff = LocalDate.now().minusDays(6).toString()
         val inputs = fullHistory
             .filter { it.log.kind != "activity" && it.log.dateIso >= cutoff }
             .flatMap { h ->
                 h.exercises.map { ex ->
                     val meta = exercisesById[ex.entity.exerciseId]
-                    val pri = meta?.let { runCatching { json.decodeFromString<List<String>>(it.primaryMusclesJson) }.getOrDefault(emptyList()) }.orEmpty()
-                    val sec = meta?.let { runCatching { json.decodeFromString<List<String>>(it.secondaryMusclesJson) }.getOrDefault(emptyList()) }.orEmpty()
-                    MuscleMapExerciseInput(meta?.name ?: ex.entity.exerciseId, ex.sets.size, pri, sec)
+                    val muscles = parsedMusclesById[ex.entity.exerciseId]
+                    MuscleMapExerciseInput(
+                        meta?.name ?: ex.entity.exerciseId,
+                        ex.sets.size,
+                        muscles?.first.orEmpty(),
+                        muscles?.second.orEmpty(),
+                    )
                 }
             }
         MuscleMapMapping.computeBreakdown(inputs)
@@ -217,16 +238,6 @@ fun GymFolioApp(
         }
     }
 
-    // Lifecycle-scoped 1s stopwatch ticker (runs ONLY while a workout draft is active)
-    LaunchedEffect(activeDraftEntity != null) {
-        if (activeDraftEntity != null) {
-            while (true) {
-                nowMs = System.currentTimeMillis()
-                delay(1000L)
-            }
-        }
-    }
-
     // Sync silent ongoing Android Chronometer notification with Room draft state
     LaunchedEffect(activeDraftEntity?.dayId, activeDraftEntity?.startedAtMs) {
         val draft = activeDraftEntity
@@ -239,14 +250,10 @@ fun GymFolioApp(
 
     // Close ActiveWorkout overlay automatically if draft was cleared
     LaunchedEffect(activeDraftEntity) {
-        if (activeDraftEntity == null && overlay == FullscreenOverlay.ActiveWorkout) {
-            overlay = null
+        if (activeDraftEntity == null && overlayStack.any { it == FullscreenOverlay.ActiveWorkout }) {
+            overlayStack = overlayStack.filterNot { it == FullscreenOverlay.ActiveWorkout }
         }
     }
-
-    val elapsedSec = activeDraftEntity?.let { ((nowMs - it.startedAtMs) / 1000L).coerceAtLeast(0L) } ?: 0L
-    val elapsedText = ActiveWorkoutLogic.formatElapsed(elapsedSec)
-    val restRemainingSec = activeDraftEntity?.restEndAtMs?.let { ((it - nowMs) / 1000L).coerceAtLeast(0L) } ?: 0L
 
     fun showMessage(msg: String) {
         scope.launch { snackbarHostState.showSnackbar(msg) }
@@ -311,7 +318,7 @@ fun GymFolioApp(
             celebration = null
             app.repository.startWorkoutDraft(routine, day, exercisesById)
             showQuickPicker = false
-            overlay = FullscreenOverlay.ActiveWorkout
+            replaceOverlays(FullscreenOverlay.ActiveWorkout)
         }
     }
 
@@ -321,7 +328,7 @@ fun GymFolioApp(
         when {
             def != null && next != null -> startWorkout(def, next)
             routines.any { it.days.isNotEmpty() } -> showQuickPicker = true
-            else -> overlay = FullscreenOverlay.NewRoutine
+            else -> pushOverlay(FullscreenOverlay.NewRoutine)
         }
     }
 
@@ -358,8 +365,8 @@ fun GymFolioApp(
     val enterMs = if (reducedMotion) 0 else GymFolioMotion.FULLSCREEN_ENTER_MS
     val exitMs = if (reducedMotion) 0 else GymFolioMotion.FULLSCREEN_EXIT_MS
 
-    BackHandler(enabled = fsMapState != null || overlay != null) {
-        if (fsMapState != null) fsMapState = null else overlay = null
+    BackHandler(enabled = fsMapState != null || overlayStack.isNotEmpty()) {
+        if (fsMapState != null) fsMapState = null else popOverlay()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -367,7 +374,7 @@ fun GymFolioApp(
             containerColor = palette.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                val showLiveChip = activeDraftEntity != null && overlay != FullscreenOverlay.ActiveWorkout
+                val showLiveChip = activeDraftEntity != null && currentOverlay != FullscreenOverlay.ActiveWorkout
                 val topBarBg by animateColorAsState(
                     targetValue = if (currentTab == MainTab.HOME) palette.background else palette.barBackground,
                     animationSpec = tween(if (reducedMotion) 0 else GymFolioMotion.MICRO_COLOR_MS),
@@ -454,14 +461,16 @@ fun GymFolioApp(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (showLiveChip) {
-                            LiveStopwatchChip(elapsedText) { overlay = FullscreenOverlay.ActiveWorkout }
+                            activeDraftEntity?.startedAtMs?.let { startedAt ->
+                                LiveStopwatchChip(startedAt) { pushOverlay(FullscreenOverlay.ActiveWorkout) }
+                            }
                         }
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(if (currentTab == MainTab.HOME) androidx.compose.ui.graphics.Color.Transparent else palette.surfaceHigh)
-                                .clickable { overlay = FullscreenOverlay.Settings },
+                                .clickable { pushOverlay(FullscreenOverlay.Settings) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -478,21 +487,27 @@ fun GymFolioApp(
                 GymFolioBottomBar(
                     currentTab = currentTab,
                     onSelectTab = { currentTab = it },
-                    hasActiveDraft = activeDraftEntity != null,
-                    elapsedText = elapsedText,
+                    startedAtMs = activeDraftEntity?.startedAtMs,
                     onStartClick = ::handleCenterStartClick,
                     onStartLongClick = { if (routines.any { it.days.isNotEmpty() }) showQuickPicker = true },
-                    onResumeClick = { overlay = FullscreenOverlay.ActiveWorkout },
+                    onResumeClick = { pushOverlay(FullscreenOverlay.ActiveWorkout) },
                     onEndClick = { showEndSheet = true },
                 )
             },
         ) { innerPadding ->
-            Box(
+            val tabFadeInMs = if (reducedMotion) 0 else 140
+            val tabFadeOutMs = if (reducedMotion) 0 else 110
+            AnimatedContent(
+                targetState = currentTab,
+                transitionSpec = {
+                    fadeIn(tween(tabFadeInMs)) togetherWith fadeOut(tween(tabFadeOutMs))
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-            ) {
-                when (currentTab) {
+                label = "mainTabCrossfade",
+            ) { tab ->
+                when (tab) {
                     MainTab.HOME -> HomeScreen(
                         prefs = prefs,
                         routines = routines,
@@ -504,43 +519,37 @@ fun GymFolioApp(
                         isRedHeat = isRedHeat,
                         celebration = celebration,
                         onDismissCelebration = { celebration = null },
-                        onOpenNewRoutine = { overlay = FullscreenOverlay.NewRoutine },
+                        onOpenNewRoutine = { pushOverlay(FullscreenOverlay.NewRoutine) },
                         onOpenPlans = { currentTab = MainTab.PLANS },
                         onPreviewDay = { day ->
                             val r = routines.firstOrNull { rt -> rt.days.any { it.day.id == day.day.id } }
-                            if (r != null) startWorkout(r, day)
+                            if (r != null) pushOverlay(FullscreenOverlay.WorkoutDetail(r.routine.id, day.day.id))
                         },
                         onOpenStatsMuscles = { statsInitialPage = 1; currentTab = MainTab.STATS },
                         onOpenStatsBody = { statsInitialPage = 2; currentTab = MainTab.STATS },
-                        onQuickBodyLog = { overlay = FullscreenOverlay.BodyLog },
+                        onQuickBodyLog = { pushOverlay(FullscreenOverlay.BodyLog) },
                     )
                     MainTab.PLANS -> PlansScreen(
                         routines = routines,
                         selectedRoutineId = selectedRoutineId,
                         exerciseNames = exerciseNames,
                         onSelectRoutine = { selectedRoutineId = it },
-                        onOpenNewRoutine = { overlay = FullscreenOverlay.NewRoutine },
+                        onOpenNewRoutine = { pushOverlay(FullscreenOverlay.NewRoutine) },
                         onAddWorkout = { rId ->
                             val r = routines.firstOrNull { it.routine.id == rId }
                             if (r != null) {
-                                overlay = FullscreenOverlay.WorkoutBuilder(
-                                    routineId = r.routine.id,
-                                    routineName = r.routine.name,
-                                    editingDay = null,
-                                    sortOrder = r.days.size,
+                                pushOverlay(
+                                    FullscreenOverlay.WorkoutBuilder(
+                                        routineId = r.routine.id,
+                                        routineName = r.routine.name,
+                                        editingDay = null,
+                                        sortOrder = r.days.size,
+                                    ),
                                 )
                             }
                         },
-                        onEditWorkout = { rId, day ->
-                            val r = routines.firstOrNull { it.routine.id == rId }
-                            if (r != null) {
-                                overlay = FullscreenOverlay.WorkoutBuilder(
-                                    routineId = r.routine.id,
-                                    routineName = r.routine.name,
-                                    editingDay = day,
-                                    sortOrder = day.day.sortOrder,
-                                )
-                            }
+                        onOpenWorkout = { rId, day ->
+                            pushOverlay(FullscreenOverlay.WorkoutDetail(rId, day.day.id))
                         },
                         onStartWorkout = { day ->
                             val r = routines.firstOrNull { rt -> rt.days.any { it.day.id == day.day.id } }
@@ -575,7 +584,7 @@ fun GymFolioApp(
                         isRedHeat = isRedHeat,
                         onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
                         onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
-                        onOpenBodyLog = { overlay = FullscreenOverlay.BodyLog },
+                        onOpenBodyLog = { pushOverlay(FullscreenOverlay.BodyLog) },
                         onOpenLogActivity = { showLogActivitySheet = true },
                         onDeleteHistoryEntry = { id ->
                             scope.launch {
@@ -589,7 +598,7 @@ fun GymFolioApp(
                         parsedMusclesById = parsedMusclesById,
                         assetCatalog = app.assetCatalog,
                         artIsDark = artIsDark,
-                        onOpenDemo = { ex -> overlay = FullscreenOverlay.ExerciseDemo(ex) },
+                        onOpenDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
                         onOpenCustom = { showCustomExerciseSheet = true },
                     )
                 }
@@ -598,15 +607,15 @@ fun GymFolioApp(
 
         // Full-screen GPU-composited overlay host (respects system reduced motion)
         AnimatedVisibility(
-            visible = overlay != null,
+            visible = currentOverlay != null,
             enter = fadeIn(tween(enterMs)) + slideInVertically(tween(enterMs)) { slidePx },
             exit = fadeOut(tween(exitMs)) + slideOutVertically(tween(exitMs)) { slidePx },
             modifier = Modifier.fillMaxSize(),
         ) {
-            when (val current = overlay) {
+            when (val current = currentOverlay) {
                 FullscreenOverlay.Settings -> SettingsScreen(
                     prefs = prefs,
-                    onBack = { overlay = null },
+                    onBack = ::popOverlay,
                     onThemeMode = { scope.launch { app.preferences.setThemeMode(it) } },
                     onAmoledDark = { scope.launch { app.preferences.setAmoledDark(it) } },
                     onDynamicColor = { scope.launch { app.preferences.setDynamicColor(it) } },
@@ -630,13 +639,13 @@ fun GymFolioApp(
                 FullscreenOverlay.NewRoutine -> NewRoutineScreen(
                     catalog = catalogLookup,
                     defaultMakeDefault = routines.none { it.routine.isDefault },
-                    onBack = { overlay = null },
+                    onBack = ::popOverlay,
                     onCreateManual = { rName, firstDay, makeDef ->
                         scope.launch {
                             val newId = app.repository.createRoutine(rName, firstDay, makeDef)
                             selectedRoutineId = newId
                             currentTab = MainTab.PLANS
-                            overlay = null
+                            replaceOverlays(null)
                             showMessage("Created \"$rName\"")
                         }
                     },
@@ -645,12 +654,45 @@ fun GymFolioApp(
                             val newId = app.repository.importParsedRoutine(parsed, makeDef)
                             selectedRoutineId = newId
                             currentTab = MainTab.PLANS
-                            overlay = null
+                            replaceOverlays(null)
                             showMessage("Imported \"${parsed.name}\" (${parsed.days.size} workouts)")
                         }
                     },
                     onShowMessage = ::showMessage,
                 )
+                is FullscreenOverlay.WorkoutDetail -> {
+                    val routine = routines.firstOrNull { it.routine.id == current.routineId }
+                    val day = routine?.days?.firstOrNull { it.day.id == current.dayId }
+                    if (routine == null || day == null) {
+                        LaunchedEffect(current.routineId, current.dayId) { popOverlay() }
+                    } else {
+                        WorkoutDetailScreen(
+                            routineName = routine.routine.name,
+                            day = day,
+                            exercisesById = exercisesById,
+                            parsedMusclesById = parsedMusclesById,
+                            assetCatalog = app.assetCatalog,
+                            bodyPaths = bodyPaths,
+                            artIsDark = artIsDark,
+                            isRedHeat = isRedHeat,
+                            onBack = ::popOverlay,
+                            onEdit = {
+                                pushOverlay(
+                                    FullscreenOverlay.WorkoutBuilder(
+                                        routineId = routine.routine.id,
+                                        routineName = routine.routine.name,
+                                        editingDay = day,
+                                        sortOrder = day.day.sortOrder,
+                                    ),
+                                )
+                            },
+                            onStartWorkout = { startWorkout(routine, day) },
+                            onOpenExerciseDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
+                            onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
+                            onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
+                        )
+                    }
+                }
                 FullscreenOverlay.ActiveWorkout -> {
                     val draft = activeDraftEntity
                     val payload = activePayload
@@ -658,14 +700,14 @@ fun GymFolioApp(
                         Box(modifier = Modifier.fillMaxSize()) {
                             ActiveWorkoutScreen(
                                 payload = payload,
-                                elapsedSec = elapsedSec,
-                                restRemainingSec = restRemainingSec,
+                                startedAtMs = draft.startedAtMs,
+                                restEndAtMs = draft.restEndAtMs,
                                 exercisesById = exercisesById,
                                 bodyPaths = bodyPaths,
                                 isRedHeat = isRedHeat,
                                 onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
                                 onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
-                                onMinimize = { overlay = null },
+                                onMinimize = ::popOverlay,
                                 onUpdatePayload = { updated, startRest ->
                                     scope.launch {
                                         val nextRestEnd = if (startRest && prefs.restTimerEnabled) {
@@ -728,7 +770,7 @@ fun GymFolioApp(
                                         val summary = app.repository.completeActiveWorkout(payload, draft.startedAtMs, updateTpl)
                                         celebration = summary
                                         currentTab = MainTab.HOME
-                                        overlay = null
+                                        replaceOverlays(null)
                                     }
                                 },
                                 onPromptEnd = { showEndSheet = true },
@@ -745,11 +787,11 @@ fun GymFolioApp(
                 FullscreenOverlay.BodyLog -> BodyLogScreen(
                     prefs = prefs,
                     latest = bodyLogs.lastOrNull(),
-                    onBack = { overlay = null },
+                    onBack = ::popOverlay,
                     onSave = { entry ->
                         scope.launch {
                             app.repository.saveBodyMeasurement(entry)
-                            overlay = null
+                            popOverlay()
                             showMessage("Body measurements saved")
                         }
                     },
@@ -760,7 +802,7 @@ fun GymFolioApp(
                     bodyPaths = bodyPaths,
                     artIsDark = artIsDark,
                     isRedHeat = isRedHeat,
-                    onBack = { overlay = null },
+                    onBack = ::popOverlay,
                     onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
                     onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
                 )
@@ -769,7 +811,7 @@ fun GymFolioApp(
                     editingDay = current.editingDay,
                     exercises = exercises,
                     recentExerciseIds = recentIds,
-                    onBack = { overlay = null },
+                    onBack = ::popOverlay,
                     onSave = { dName, parsedExercises ->
                         scope.launch {
                             app.repository.saveWorkoutDay(
@@ -779,7 +821,7 @@ fun GymFolioApp(
                                 sortOrder = current.sortOrder,
                                 exercises = parsedExercises,
                             )
-                            overlay = null
+                            popOverlay()
                             showMessage("Saved \"$dName\"")
                         }
                     },
@@ -849,15 +891,16 @@ fun GymFolioApp(
     if (showEndSheet && activeDraftEntity != null && activePayload != null) {
         val draft = activeDraftEntity!!
         val payload = activePayload
+        val currentElapsedSec = ((System.currentTimeMillis() - draft.startedAtMs) / 1000L).coerceAtLeast(0L)
         ConfirmEndWorkoutSheet(
             dayName = payload.dayName,
-            elapsedSec = elapsedSec,
+            elapsedSec = currentElapsedSec,
             onDismiss = { showEndSheet = false },
             onDiscard = {
                 showEndSheet = false
                 scope.launch {
                     app.repository.clearActiveDraft()
-                    overlay = null
+                    replaceOverlays(null)
                     showMessage("Workout discarded")
                 }
             },
@@ -867,7 +910,7 @@ fun GymFolioApp(
                     val summary = app.repository.completeActiveWorkout(payload, draft.startedAtMs, false)
                     celebration = summary
                     currentTab = MainTab.HOME
-                    overlay = null
+                    replaceOverlays(null)
                 }
             },
         )
@@ -875,8 +918,16 @@ fun GymFolioApp(
 }
 
 @Composable
-private fun LiveStopwatchChip(elapsedText: String, onClick: () -> Unit) {
+private fun LiveStopwatchChip(startedAtMs: Long, onClick: () -> Unit) {
     val palette = GymFolioThemeDefaults.palette
+    var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAtMs) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val elapsedText = ActiveWorkoutLogic.formatElapsed(((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L))
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
