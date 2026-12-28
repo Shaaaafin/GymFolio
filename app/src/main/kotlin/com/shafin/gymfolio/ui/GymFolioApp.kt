@@ -60,6 +60,8 @@ import com.shafin.gymfolio.data.prefs.HeatmapPalette
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.CatalogLookup
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
+import com.shafin.gymfolio.domain.MuscleMapExerciseInput
+import com.shafin.gymfolio.domain.MuscleMapMapping
 import com.shafin.gymfolio.domain.MuscleSlugBreakdown
 import com.shafin.gymfolio.domain.RotationQueue
 import com.shafin.gymfolio.ui.components.FullscreenMuscleMapOverlay
@@ -69,21 +71,25 @@ import com.shafin.gymfolio.ui.components.GymFolioLogo
 import com.shafin.gymfolio.ui.components.MainTab
 import com.shafin.gymfolio.ui.components.MuscleBreakdownSheet
 import com.shafin.gymfolio.ui.screens.ActiveWorkoutScreen
+import com.shafin.gymfolio.ui.screens.BodyLogScreen
 import com.shafin.gymfolio.ui.screens.ConfirmEndWorkoutSheet
 import com.shafin.gymfolio.ui.screens.CustomExerciseSheet
 import com.shafin.gymfolio.ui.screens.ExerciseDemoScreen
 import com.shafin.gymfolio.ui.screens.ExercisesScreen
 import com.shafin.gymfolio.ui.screens.HomeScreen
+import com.shafin.gymfolio.ui.screens.LogActivitySheet
 import com.shafin.gymfolio.ui.screens.NewRoutineScreen
 import com.shafin.gymfolio.ui.screens.OnboardingScreen
 import com.shafin.gymfolio.ui.screens.PlansScreen
 import com.shafin.gymfolio.ui.screens.QuickStartPickerSheet
 import com.shafin.gymfolio.ui.screens.SettingsScreen
+import com.shafin.gymfolio.ui.screens.StatsScreen
 import com.shafin.gymfolio.ui.screens.WorkoutBuilderScreen
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -92,6 +98,7 @@ private sealed interface FullscreenOverlay {
     data object Settings : FullscreenOverlay
     data object NewRoutine : FullscreenOverlay
     data object ActiveWorkout : FullscreenOverlay
+    data object BodyLog : FullscreenOverlay
     data class ExerciseDemo(val exercise: ExerciseEntity) : FullscreenOverlay
     data class WorkoutBuilder(
         val routineId: String,
@@ -126,9 +133,11 @@ fun GymFolioApp(
     val routines by app.repository.observeRoutinesWithDays().collectAsState(initial = emptyList())
     val exercises by app.repository.observeExercises().collectAsState(initial = emptyList())
     val history by app.repository.observeHistory().collectAsState(initial = emptyList())
+    val fullHistory by app.repository.observeFullHistory().collectAsState(initial = emptyList())
     val bodyLogs by app.repository.observeBodyMeasurements().collectAsState(initial = emptyList())
     val recentIds by app.repository.observeRecentExerciseIds().collectAsState(initial = emptyList())
     val activeDraftEntity by app.repository.observeActiveDraft().collectAsState(initial = null)
+    val json = remember { Json { ignoreUnknownKeys = true } }
 
     val activePayload = remember(activeDraftEntity?.payloadJson) {
         activeDraftEntity?.payloadJson?.let(ActiveWorkoutLogic::decodePayload)
@@ -139,11 +148,13 @@ fun GymFolioApp(
     val catalogLookup = remember(exercises) { exercises.map { CatalogLookup(it.id, it.name) } }
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
+    var statsInitialPage by remember { mutableStateOf(0) }
     var selectedRoutineId by remember { mutableStateOf<String?>(null) }
     var overlay by remember { mutableStateOf<FullscreenOverlay?>(null) }
     var showQuickPicker by remember { mutableStateOf(false) }
     var showEndSheet by remember { mutableStateOf(false) }
     var showCustomExerciseSheet by remember { mutableStateOf(false) }
+    var showLogActivitySheet by remember { mutableStateOf(false) }
     var fsMapState by remember { mutableStateOf<FsMapState?>(null) }
     var muscleSheetState by remember { mutableStateOf<MuscleSheetState?>(null) }
     var bodyPaths by remember { mutableStateOf<BodyFigurePaths?>(null) }
@@ -156,6 +167,21 @@ fun GymFolioApp(
         ArtTheme.LIGHT -> false
     }
     val isRedHeat = prefs.heatmapPalette == HeatmapPalette.RED_HEAT
+
+    val weeklyBreakdown = remember(fullHistory, exercisesById) {
+        val cutoff = LocalDate.now().minusDays(6).toString()
+        val inputs = fullHistory
+            .filter { it.log.kind != "activity" && it.log.dateIso >= cutoff }
+            .flatMap { h ->
+                h.exercises.map { ex ->
+                    val meta = exercisesById[ex.entity.exerciseId]
+                    val pri = meta?.let { runCatching { json.decodeFromString<List<String>>(it.primaryMusclesJson) }.getOrDefault(emptyList()) }.orEmpty()
+                    val sec = meta?.let { runCatching { json.decodeFromString<List<String>>(it.secondaryMusclesJson) }.getOrDefault(emptyList()) }.orEmpty()
+                    MuscleMapExerciseInput(meta?.name ?: ex.entity.exerciseId, ex.sets.size, pri, sec)
+                }
+            }
+        MuscleMapMapping.computeBreakdown(inputs)
+    }
 
     LaunchedEffect(prefs.bodyFigure) {
         bodyPaths = app.assetCatalog.loadBodyFigurePaths(isFemale = prefs.bodyFigure == BodyFigure.FEMALE)
@@ -425,6 +451,7 @@ fun GymFolioApp(
                         bodyLogs = bodyLogs,
                         exerciseNames = exerciseNames,
                         bodyPaths = bodyPaths,
+                        weeklyBreakdown = weeklyBreakdown,
                         isRedHeat = isRedHeat,
                         celebration = celebration,
                         onDismissCelebration = { celebration = null },
@@ -434,9 +461,9 @@ fun GymFolioApp(
                             val r = routines.firstOrNull { rt -> rt.days.any { it.day.id == day.day.id } }
                             if (r != null) startWorkout(r, day)
                         },
-                        onOpenStatsMuscles = { currentTab = MainTab.STATS },
-                        onOpenStatsBody = { currentTab = MainTab.STATS },
-                        onQuickBodyLog = { showMessage("Body measurement logger arrives in Sprint 5") },
+                        onOpenStatsMuscles = { statsInitialPage = 1; currentTab = MainTab.STATS },
+                        onOpenStatsBody = { statsInitialPage = 2; currentTab = MainTab.STATS },
+                        onQuickBodyLog = { overlay = FullscreenOverlay.BodyLog },
                     )
                     MainTab.PLANS -> PlansScreen(
                         routines = routines,
@@ -487,9 +514,24 @@ fun GymFolioApp(
                         },
                         onExportMarkdownPlaceholder = { showMessage("AI Markdown export arrives in Sprint 6") },
                     )
-                    MainTab.STATS -> SprintPlaceholder(
-                        title = "Stats & Body (Sprint 5)",
-                        body = "Silent HorizontalPager across Progress, Muscles, Body (auto US Navy BF%, BMI, Lean/Fat Mass, FFMI, WHtR), and serial Strength + Cardio History.",
+                    MainTab.STATS -> StatsScreen(
+                        prefs = prefs,
+                        initialPage = statsInitialPage,
+                        fullHistory = fullHistory,
+                        exercisesById = exercisesById,
+                        bodyLogs = bodyLogs,
+                        bodyPaths = bodyPaths,
+                        isRedHeat = isRedHeat,
+                        onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
+                        onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
+                        onOpenBodyLog = { overlay = FullscreenOverlay.BodyLog },
+                        onOpenLogActivity = { showLogActivitySheet = true },
+                        onDeleteHistoryEntry = { id ->
+                            scope.launch {
+                                app.repository.deleteHistoryEntry(id)
+                                showMessage("Entry deleted")
+                            }
+                        },
                     )
                     MainTab.EXERCISES -> ExercisesScreen(
                         exercises = exercises,
@@ -640,6 +682,18 @@ fun GymFolioApp(
                         }
                     }
                 }
+                FullscreenOverlay.BodyLog -> BodyLogScreen(
+                    prefs = prefs,
+                    latest = bodyLogs.lastOrNull(),
+                    onBack = { overlay = null },
+                    onSave = { entry ->
+                        scope.launch {
+                            app.repository.saveBodyMeasurement(entry)
+                            overlay = null
+                            showMessage("Body measurements saved")
+                        }
+                    },
+                )
                 is FullscreenOverlay.ExerciseDemo -> ExerciseDemoScreen(
                     exercise = current.exercise,
                     assetCatalog = app.assetCatalog,
@@ -695,6 +749,19 @@ fun GymFolioApp(
             slug = activeMuscleSheet.slug,
             breakdown = activeMuscleSheet.breakdown[activeMuscleSheet.slug],
             onDismiss = { muscleSheetState = null },
+        )
+    }
+
+    if (showLogActivitySheet) {
+        LogActivitySheet(
+            onDismiss = { showLogActivitySheet = false },
+            onSave = { title, category, dateIso, durMin, distKm, notes ->
+                showLogActivitySheet = false
+                scope.launch {
+                    app.repository.logActivity(title, category, dateIso, durMin, distKm, notes)
+                    showMessage("Logged \"$title\"")
+                }
+            },
         )
     }
 

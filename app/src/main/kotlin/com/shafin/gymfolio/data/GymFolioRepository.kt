@@ -48,6 +48,16 @@ data class RoutineWithDays(
     val days: List<WorkoutDayWithExercises>,
 )
 
+data class HistoryExerciseWithSets(
+    val entity: LoggedExerciseEntity,
+    val sets: List<LoggedSetEntity>,
+)
+
+data class HistoryEntryWithExercises(
+    val log: HistoryLogEntity,
+    val exercises: List<HistoryExerciseWithSets>,
+)
+
 /**
  * Single repository coordinating Room persistence, catalog seeding,
  * routines/rotation queue mutations, and workout/routine imports.
@@ -107,6 +117,60 @@ class GymFolioRepository(
     }
 
     fun observeHistory(): Flow<List<HistoryLogEntity>> = db.historyDao().observeAll()
+
+    fun observeFullHistory(): Flow<List<HistoryEntryWithExercises>> =
+        combine(
+            db.historyDao().observeAll(),
+            db.historyDao().observeAllLoggedExercises(),
+            db.historyDao().observeAllLoggedSets(),
+        ) { logs, exercises, sets ->
+            val setsByEx = sets.groupBy { it.loggedExerciseId }
+            val exByLog = exercises.groupBy { it.historyLogId }
+            logs.map { log ->
+                HistoryEntryWithExercises(
+                    log = log,
+                    exercises = (exByLog[log.id] ?: emptyList())
+                        .sortedBy { it.sortOrder }
+                        .map { ex ->
+                            HistoryExerciseWithSets(
+                                entity = ex,
+                                sets = (setsByEx[ex.id] ?: emptyList()).sortedBy { it.sortOrder },
+                            )
+                        },
+                )
+            }
+        }
+
+    suspend fun logActivity(
+        title: String,
+        category: String,
+        dateIso: String,
+        durationMin: Int,
+        distanceKm: Double?,
+        notes: String,
+    ) = withContext(Dispatchers.IO) {
+        db.historyDao().upsertLog(
+            HistoryLogEntity(
+                id = "a_${UUID.randomUUID().toString().take(8)}",
+                kind = "activity",
+                dateIso = dateIso,
+                timestampMs = System.currentTimeMillis(),
+                title = title.trim(),
+                category = category,
+                durationSec = durationMin.coerceAtLeast(0) * 60L,
+                distanceKm = distanceKm?.takeIf { it > 0.0 },
+                notes = notes.trim(),
+            ),
+        )
+    }
+
+    suspend fun deleteHistoryEntry(id: String) = withContext(Dispatchers.IO) {
+        db.historyDao().deleteLog(id)
+    }
+
+    suspend fun saveBodyMeasurement(entry: BodyMeasurementEntity) = withContext(Dispatchers.IO) {
+        db.bodyMeasurementDao().upsert(entry)
+    }
 
     fun observeBodyMeasurements(): Flow<List<BodyMeasurementEntity>> = db.bodyMeasurementDao().observeAll()
 

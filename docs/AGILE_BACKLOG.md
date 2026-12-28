@@ -80,7 +80,7 @@
 
 ---
 
-### Sprint 5 — Stats (`HorizontalPager`), Auto Body Composition & History *(NEXT)*
+### Sprint 5 — Stats (`HorizontalPager`), Auto Body Composition & History *(COMPLETED)*
 **Goal:** Complete analytics, estimated body fat / BMI, body guide, and unified strength + cardio history.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|
@@ -91,7 +91,7 @@
 
 ---
 
-### Sprint 6 — Backups, AI Export, Glance Widgets, Polish & Release Build
+### Sprint 6 — Backups, AI Export, Glance Widgets, Polish & Release Build *(NEXT)*
 **Goal:** Production-ready, signed, tiny offline APK.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|
