@@ -91,7 +91,7 @@
 
 ---
 
-### Sprint 6 — Backups, AI Export, Glance Widgets, Polish & Release Build *(NEXT)*
+### Sprint 6 — Backups, AI Export, Glance Widgets, Polish & Release Build *(COMPLETED — ALL SPRINTS DONE)*
 **Goal:** Production-ready, signed, tiny offline APK.
 | ID | Story | Points | Acceptance Criteria |
 |---|---|---|---|

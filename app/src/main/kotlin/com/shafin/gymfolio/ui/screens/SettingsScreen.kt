@@ -62,7 +62,10 @@ fun SettingsScreen(
     onHeatmapPalette: (HeatmapPalette) -> Unit,
     onRestTimerEnabled: (Boolean) -> Unit,
     onRestDefaultSec: (Int) -> Unit,
-    onExportPlaceholder: (String) -> Unit,
+    onExportAiMarkdown: () -> Unit = {},
+    onBackupJson: () -> Unit = {},
+    onRestoreJson: () -> Unit = {},
+    onExportPlaceholder: (String) -> Unit = {},
 ) {
     val palette = GymFolioThemeDefaults.palette
     val themeSubtitle = when (prefs.themeMode) {
@@ -286,17 +289,11 @@ fun SettingsScreen(
 
             // Data & backup
             SettingsSection("Data & backup") {
-                ActionRow("Export for AI (.md)", "Full training overview, logs & PRs", accentChevron = true) {
-                    onExportPlaceholder("AI Markdown export arrives in Sprint 6")
-                }
+                ActionRow("Export for AI (.md)", "Full training overview, logs & PRs", accentChevron = true, onClick = onExportAiMarkdown)
                 SectionDivider()
-                ActionRow("Back up data (.json)", "Save routines, workouts & body logs locally") {
-                    onExportPlaceholder("SAF JSON backup arrives in Sprint 6")
-                }
+                ActionRow("Back up data (.json)", "Save routines, workouts & body logs locally", onClick = onBackupJson)
                 SectionDivider()
-                ActionRow("Restore from backup (.json)", "Import a previously saved backup file") {
-                    onExportPlaceholder("SAF JSON restore arrives in Sprint 6")
-                }
+                ActionRow("Restore from backup (.json)", "Import a previously saved backup file", onClick = onRestoreJson)
                 SectionDivider()
                 ToggleRow(
                     title = "Height unit",

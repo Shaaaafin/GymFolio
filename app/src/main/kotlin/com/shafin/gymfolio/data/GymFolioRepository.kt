@@ -1,5 +1,6 @@
 package com.shafin.gymfolio.data
 
+import androidx.room.withTransaction
 import com.shafin.gymfolio.data.assets.AssetCatalogLoader
 import com.shafin.gymfolio.data.db.ActiveDraftEntity
 import com.shafin.gymfolio.data.db.BodyMeasurementEntity
@@ -16,7 +17,14 @@ import com.shafin.gymfolio.domain.ActiveExerciseState
 import com.shafin.gymfolio.domain.ActiveSetState
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.ActiveWorkoutPayload
+import com.shafin.gymfolio.domain.BackupBodyMeasurement
+import com.shafin.gymfolio.domain.BackupExerciseRef
+import com.shafin.gymfolio.domain.BackupHistoryLog
+import com.shafin.gymfolio.domain.BackupRoutine
+import com.shafin.gymfolio.domain.BackupSet
+import com.shafin.gymfolio.domain.BackupWorkoutDay
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
+import com.shafin.gymfolio.domain.GymFolioBackupV1
 import com.shafin.gymfolio.domain.ParsedExercise
 import com.shafin.gymfolio.domain.ParsedRoutine
 import com.shafin.gymfolio.domain.ParsedSet
@@ -170,6 +178,178 @@ class GymFolioRepository(
 
     suspend fun saveBodyMeasurement(entry: BodyMeasurementEntity) = withContext(Dispatchers.IO) {
         db.bodyMeasurementDao().upsert(entry)
+    }
+
+    suspend fun exportBackupV1(
+        routines: List<RoutineWithDays>,
+        history: List<HistoryEntryWithExercises>,
+        bodyLogs: List<BodyMeasurementEntity>,
+    ): GymFolioBackupV1 = withContext(Dispatchers.Default) {
+        GymFolioBackupV1(
+            app = "GymFolio",
+            schemaVersion = 1,
+            exportedDateIso = LocalDate.now().toString(),
+            routines = routines.map { r ->
+                BackupRoutine(
+                    id = r.routine.id,
+                    name = r.routine.name,
+                    isDefault = r.routine.isDefault,
+                    lastCompletedDayId = r.routine.lastCompletedDayId,
+                    createdAtMs = r.routine.createdAtMs,
+                    sortOrder = r.routine.sortOrder,
+                    days = r.days.map { d ->
+                        BackupWorkoutDay(
+                            id = d.day.id,
+                            name = d.day.name,
+                            sortOrder = d.day.sortOrder,
+                            lastPerformedIso = d.day.lastPerformedIso,
+                            lastDelta = d.day.lastDelta,
+                            exercises = d.exercises.map { ex ->
+                                BackupExerciseRef(
+                                    exerciseId = ex.entity.exerciseId,
+                                    note = ex.entity.note,
+                                    sets = ex.sets.map { s -> BackupSet(s.reps, s.weightKg) },
+                                )
+                            },
+                        )
+                    },
+                )
+            },
+            history = history.map { h ->
+                BackupHistoryLog(
+                    id = h.log.id,
+                    kind = h.log.kind,
+                    dateIso = h.log.dateIso,
+                    timestampMs = h.log.timestampMs,
+                    title = h.log.title,
+                    routineName = h.log.routineName,
+                    durationSec = h.log.durationSec,
+                    distanceKm = h.log.distanceKm,
+                    notes = h.log.notes,
+                    category = h.log.category,
+                    prsJson = h.log.prsJson,
+                    deltaText = h.log.deltaText,
+                    exercises = h.exercises.map { ex ->
+                        BackupExerciseRef(
+                            exerciseId = ex.entity.exerciseId,
+                            sets = ex.sets.map { s -> BackupSet(s.reps, s.weightKg) },
+                        )
+                    },
+                )
+            },
+            bodyLogs = bodyLogs.map { b ->
+                BackupBodyMeasurement(
+                    dateIso = b.dateIso,
+                    weightKg = b.weightKg,
+                    heightCm = b.heightCm,
+                    neckCm = b.neckCm,
+                    shouldersCm = b.shouldersCm,
+                    chestCm = b.chestCm,
+                    waistCm = b.waistCm,
+                    hipsCm = b.hipsCm,
+                    bicepLCm = b.bicepLCm,
+                    bicepRCm = b.bicepRCm,
+                    forearmLCm = b.forearmLCm,
+                    forearmRCm = b.forearmRCm,
+                    wristLCm = b.wristLCm,
+                    wristRCm = b.wristRCm,
+                    thighLCm = b.thighLCm,
+                    thighRCm = b.thighRCm,
+                    calfLCm = b.calfLCm,
+                    calfRCm = b.calfRCm,
+                    ankleLCm = b.ankleLCm,
+                    ankleRCm = b.ankleRCm,
+                )
+            },
+        )
+    }
+
+    suspend fun restoreBackupAtomically(backup: GymFolioBackupV1) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            for (r in backup.routines) {
+                db.routineDao().upsertRoutine(
+                    RoutineEntity(
+                        id = r.id,
+                        name = r.name,
+                        isDefault = r.isDefault,
+                        lastCompletedDayId = r.lastCompletedDayId,
+                        createdAtMs = r.createdAtMs,
+                        sortOrder = r.sortOrder,
+                    ),
+                )
+                for (d in r.days) {
+                    val teList = mutableListOf<TemplateExerciseEntity>()
+                    val tsList = mutableListOf<TemplateSetEntity>()
+                    d.exercises.forEachIndexed { ei, ex ->
+                        val teId = "te_${UUID.randomUUID().toString().take(8)}"
+                        teList.add(TemplateExerciseEntity(teId, d.id, ex.exerciseId, ex.note, ei))
+                        ex.sets.forEachIndexed { si, s ->
+                            tsList.add(TemplateSetEntity("ts_${UUID.randomUUID().toString().take(8)}", teId, s.reps.coerceAtLeast(1), s.weightKg, si))
+                        }
+                    }
+                    db.routineDao().replaceDayContent(
+                        WorkoutDayEntity(d.id, r.id, d.name, d.sortOrder, d.lastPerformedIso, d.lastDelta),
+                        teList,
+                        tsList,
+                    )
+                }
+            }
+            for (h in backup.history) {
+                val leList = mutableListOf<LoggedExerciseEntity>()
+                val lsList = mutableListOf<LoggedSetEntity>()
+                h.exercises.forEachIndexed { ei, ex ->
+                    val leId = "le_${UUID.randomUUID().toString().take(8)}"
+                    leList.add(LoggedExerciseEntity(leId, h.id, ex.exerciseId, ei))
+                    ex.sets.forEachIndexed { si, s ->
+                        lsList.add(LoggedSetEntity("ls_${UUID.randomUUID().toString().take(8)}", leId, s.reps.coerceAtLeast(1), s.weightKg, si))
+                    }
+                }
+                db.historyDao().saveFullWorkout(
+                    HistoryLogEntity(
+                        id = h.id,
+                        kind = h.kind,
+                        dateIso = h.dateIso,
+                        timestampMs = h.timestampMs,
+                        title = h.title,
+                        routineName = h.routineName,
+                        durationSec = h.durationSec,
+                        distanceKm = h.distanceKm,
+                        notes = h.notes,
+                        category = h.category,
+                        prsJson = h.prsJson,
+                        deltaText = h.deltaText,
+                    ),
+                    leList,
+                    lsList,
+                )
+            }
+            for (b in backup.bodyLogs) {
+                db.bodyMeasurementDao().upsert(
+                    BodyMeasurementEntity(
+                        dateIso = b.dateIso,
+                        weightKg = b.weightKg,
+                        heightCm = b.heightCm,
+                        neckCm = b.neckCm,
+                        shouldersCm = b.shouldersCm,
+                        chestCm = b.chestCm,
+                        waistCm = b.waistCm,
+                        hipsCm = b.hipsCm,
+                        bicepLCm = b.bicepLCm,
+                        bicepRCm = b.bicepRCm,
+                        forearmLCm = b.forearmLCm,
+                        forearmRCm = b.forearmRCm,
+                        wristLCm = b.wristLCm,
+                        wristRCm = b.wristRCm,
+                        thighLCm = b.thighLCm,
+                        thighRCm = b.thighRCm,
+                        calfLCm = b.calfLCm,
+                        calfRCm = b.calfRCm,
+                        ankleLCm = b.ankleLCm,
+                        ankleRCm = b.ankleRCm,
+                    ),
+                )
+            }
+        }
     }
 
     fun observeBodyMeasurements(): Flow<List<BodyMeasurementEntity>> = db.bodyMeasurementDao().observeAll()

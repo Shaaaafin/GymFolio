@@ -1,6 +1,8 @@
 package com.shafin.gymfolio.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -60,6 +62,7 @@ import com.shafin.gymfolio.data.prefs.HeatmapPalette
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.CatalogLookup
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
+import com.shafin.gymfolio.domain.DataPortability
 import com.shafin.gymfolio.domain.MuscleMapExerciseInput
 import com.shafin.gymfolio.domain.MuscleMapMapping
 import com.shafin.gymfolio.domain.MuscleSlugBreakdown
@@ -233,6 +236,60 @@ fun GymFolioApp(
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
+    // Zero-permission SAF launchers for AI Markdown export and atomic JSON backup/restore
+    val exportMdLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val md = DataPortability.buildAiOverviewMarkdown(prefs, routines, fullHistory, bodyLogs, exercisesById)
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(md) }
+            }.isSuccess
+            showMessage(if (ok) "Exported AI overview (.md)" else "Could not write Markdown file")
+        }
+    }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val backup = app.repository.exportBackupV1(routines, fullHistory, bodyLogs)
+            val payload = DataPortability.encodeBackup(backup)
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(payload) }
+            }.isSuccess
+            showMessage(if (ok) "Backup saved (.json)" else "Could not write backup file")
+        }
+    }
+
+    val restoreJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (raw.isNullOrBlank()) {
+                showMessage("Could not read selected file")
+                return@launch
+            }
+            val parsed = DataPortability.decodeAndValidateBackup(raw)
+            parsed.onSuccess { backup ->
+                runCatching { app.repository.restoreBackupAtomically(backup) }
+                    .onSuccess {
+                        app.preferences.setUserProfile(prefs.userName, prefs.userAge, onboardingDone = true)
+                        showMessage("Backup restored (${backup.routines.size} plans, ${backup.history.size} logs)")
+                    }
+                    .onFailure { showMessage("Restore failed — existing data untouched") }
+            }.onFailure {
+                showMessage(it.message ?: "Invalid GymFolio backup file")
+            }
+        }
+    }
+
     fun startWorkout(routine: RoutineWithDays, day: WorkoutDayWithExercises) {
         scope.launch {
             celebration = null
@@ -269,7 +326,9 @@ fun GymFolioApp(
                         app.preferences.setUserProfile(name = "", age = null, onboardingDone = true)
                     }
                 },
-                onRestoreBackupPlaceholder = { showMessage("JSON backup restore arrives in Sprint 6") },
+                onRestoreBackupPlaceholder = {
+                    restoreJsonLauncher.launch(arrayOf("application/json", "*/*"))
+                },
             )
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -512,7 +571,9 @@ fun GymFolioApp(
                                 showMessage("Plan deleted")
                             }
                         },
-                        onExportMarkdownPlaceholder = { showMessage("AI Markdown export arrives in Sprint 6") },
+                        onExportMarkdownPlaceholder = {
+                            exportMdLauncher.launch("gymfolio-overview-${LocalDate.now()}.md")
+                        },
                     )
                     MainTab.STATS -> StatsScreen(
                         prefs = prefs,
@@ -565,7 +626,9 @@ fun GymFolioApp(
                     onHeatmapPalette = { scope.launch { app.preferences.setHeatmapPalette(it) } },
                     onRestTimerEnabled = { scope.launch { app.preferences.setRestTimerEnabled(it) } },
                     onRestDefaultSec = { scope.launch { app.preferences.setRestDefaultSec(it) } },
-                    onExportPlaceholder = { msg -> showMessage(msg) },
+                    onExportAiMarkdown = { exportMdLauncher.launch("gymfolio-overview-${LocalDate.now()}.md") },
+                    onBackupJson = { exportJsonLauncher.launch("gymfolio-backup-${LocalDate.now()}.json") },
+                    onRestoreJson = { restoreJsonLauncher.launch(arrayOf("application/json", "*/*")) },
                 )
                 FullscreenOverlay.NewRoutine -> NewRoutineScreen(
                     catalog = catalogLookup,
