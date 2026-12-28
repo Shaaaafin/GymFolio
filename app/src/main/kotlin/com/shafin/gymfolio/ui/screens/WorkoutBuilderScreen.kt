@@ -1,7 +1,5 @@
 package com.shafin.gymfolio.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -58,12 +55,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shafin.gymfolio.data.WorkoutDayWithExercises
+import com.shafin.gymfolio.data.assets.AssetCatalogLoader
 import com.shafin.gymfolio.data.db.ExerciseEntity
 import com.shafin.gymfolio.domain.CatalogLookup
 import com.shafin.gymfolio.domain.ExerciseSearch
 import com.shafin.gymfolio.domain.ParsedExercise
 import com.shafin.gymfolio.domain.ParsedSet
 import com.shafin.gymfolio.domain.WorkoutImporters
+import com.shafin.gymfolio.ui.components.ExerciseIllustration
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
@@ -87,8 +86,9 @@ private data class BuilderExerciseRow(
  * Full-screen Workout Builder (GM-203):
  * - Reps-first inputs (Reps left, optional Weight kg right)
  * - Smart Search with gym abbreviation expansion
+ * - Exercise thumbnails (tap to preview animated Exercise Demo)
  * - Recently used strip
- * - Collapsible AI Markdown + GymMane .json file importer
+ * - Collapsible AI Markdown (.md) importer
  */
 @Composable
 fun WorkoutBuilderScreen(
@@ -96,12 +96,14 @@ fun WorkoutBuilderScreen(
     editingDay: WorkoutDayWithExercises?,
     exercises: List<ExerciseEntity>,
     recentExerciseIds: List<String>,
+    assetCatalog: AssetCatalogLoader,
+    artIsDark: Boolean,
+    onOpenExerciseDemo: (ExerciseEntity) -> Unit,
     onBack: () -> Unit,
     onSave: (dayName: String, exercises: List<ParsedExercise>) -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
-    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val json = remember { Json { ignoreUnknownKeys = true } }
 
@@ -137,47 +139,6 @@ fun WorkoutBuilderScreen(
                 )
             }
         }
-    }
-
-    val jsonPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val raw = runCatching {
-            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-        }.getOrNull()
-        if (raw.isNullOrBlank()) {
-            onShowMessage("Could not read selected file")
-            return@rememberLauncherForActivityResult
-        }
-        val parsed = WorkoutImporters.parseGymManeWorkoutJson(raw, catalogLookup)
-            ?: WorkoutImporters.parseAiWorkoutMarkdown(raw, catalogLookup)
-        if (parsed == null) {
-            onShowMessage("Unsupported workout file format")
-            return@rememberLauncherForActivityResult
-        }
-        if (dayName.isBlank()) dayName = parsed.name
-        items.clear()
-        parsed.exercises.forEach { pe ->
-            val ex = exerciseMap[pe.exerciseId]
-            items.add(
-                BuilderExerciseRow(
-                    exerciseId = pe.exerciseId,
-                    displayName = pe.displayName,
-                    equipment = ex?.equipment ?: "Custom",
-                    note = pe.note,
-                    isNewCustom = pe.isNewCustom,
-                    sets = pe.sets.map { s ->
-                        BuilderSetRow(
-                            reps = s.reps.toString(),
-                            weightKg = s.weightKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }.orEmpty(),
-                        )
-                    },
-                ),
-            )
-        }
-        importExpanded = false
-        onShowMessage("Imported ${parsed.exercises.size} exercises from ${parsed.name}")
     }
 
     val filteredExercises = remember(exercises, searchQuery) {
@@ -270,7 +231,7 @@ fun WorkoutBuilderScreen(
                 )
             }
 
-            // Collapsible AI Markdown + GymMane .json importer
+            // Collapsible AI Markdown (.md) importer
             item(key = "importer") {
                 Column(
                     modifier = Modifier
@@ -289,7 +250,7 @@ fun WorkoutBuilderScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Import from AI (.md) or GymMane (.json)",
+                            text = "Import from AI (.md)",
                             color = palette.accentInk,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -297,22 +258,6 @@ fun WorkoutBuilderScreen(
                         Text(if (importExpanded) "Hide" else "Show", color = palette.labelSecondary, fontSize = 12.sp)
                     }
                     if (importExpanded) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.surfaceHigh)
-                                .clickable { jsonPicker.launch(arrayOf("application/json", "text/plain", "*/*")) }
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(GymFolioIcons.Upload, contentDescription = null, tint = palette.accentInk, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Pick GymMane .json file", color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -408,12 +353,27 @@ fun WorkoutBuilderScreen(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val meta = exerciseMap[row.exerciseId]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        ExerciseIllustration(
+                            artKey = meta?.artKey,
+                            customMediaUri = meta?.customMediaUri,
+                            assetCatalog = assetCatalog,
+                            artIsDark = artIsDark,
+                            animate = false,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .then(if (meta != null) Modifier.clickable { onOpenExerciseDemo(meta) } else Modifier),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (meta != null) Modifier.clickable { onOpenExerciseDemo(meta) } else Modifier),
+                        ) {
                             Text(row.displayName, color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${row.sets.size} sets · ${row.equipment}", color = palette.labelTertiary, fontSize = 11.sp)
                         }
@@ -611,16 +571,32 @@ fun WorkoutBuilderScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(palette.cardSurface)
-                            .clickable { addExercise(ex) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(ex.name, color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${ex.equipment} · ${ex.muscleGroup}", color = palette.labelTertiary, fontSize = 11.sp)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onOpenExerciseDemo(ex) }
+                                .padding(end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ExerciseIllustration(
+                                artKey = ex.artKey,
+                                customMediaUri = ex.customMediaUri,
+                                assetCatalog = assetCatalog,
+                                artIsDark = artIsDark,
+                                animate = false,
+                                modifier = Modifier.size(48.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ex.name, color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${ex.equipment} · ${ex.muscleGroup}", color = palette.labelTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = "+ Add",
                             color = palette.accentInk,
@@ -629,7 +605,8 @@ fun WorkoutBuilderScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(palette.accentSoft)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .clickable { addExercise(ex) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                     }
                 }

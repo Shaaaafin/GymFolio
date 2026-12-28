@@ -56,10 +56,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -173,7 +177,7 @@ fun StatsScreen(
             when (page) {
                 0 -> StatsProgressPage(fullHistory, exercisesById)
                 1 -> StatsMusclesPage(fullHistory, exercisesById, bodyPaths, isRedHeat, onTapMuscle, onExpandMap)
-                2 -> StatsBodyPage(prefs, bodyLogs, onOpenBodyLog)
+                2 -> StatsBodyPage(prefs, bodyLogs, bodyPaths, onOpenBodyLog)
                 else -> StatsHistoryPage(fullHistory, exercisesById, onOpenLogActivity, onDeleteHistoryEntry)
             }
         }
@@ -437,33 +441,186 @@ private fun StatsMusclesPage(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+private val GUIDE_TIPS = linkedMapOf(
+    "neck" to "Just below the larynx (Adam's apple), tape level around the neck.",
+    "shoulders" to "Widest point around both deltoids with arms relaxed at your sides.",
+    "chest" to "Fullest part of chest / nipple line, breathing out naturally.",
+    "waist" to "At the navel, relaxed exhale — key input for US Navy BF%.",
+    "hips" to "Widest point across the glutes with feet together.",
+    "biceps" to "Peak of upper arm (flexed or relaxed — stay consistent).",
+    "forearms" to "Widest part of forearm below the elbow.",
+    "wrists" to "Narrowest point just below the wrist bone.",
+    "thighs" to "Mid-thigh / widest upper leg circumference.",
+    "calves" to "Widest part of lower leg standing evenly.",
+    "ankles" to "Narrowest point above the ankle bone.",
+)
+
+private data class TapeLandmark(val yFrac: Float, val xStartFrac: Float, val xEndFrac: Float)
+
+private val GUIDE_LANDMARKS = mapOf(
+    "neck" to TapeLandmark(0.155f, 0.43f, 0.57f),
+    "shoulders" to TapeLandmark(0.21f, 0.27f, 0.73f),
+    "chest" to TapeLandmark(0.285f, 0.35f, 0.65f),
+    "biceps" to TapeLandmark(0.335f, 0.21f, 0.33f),
+    "waist" to TapeLandmark(0.425f, 0.37f, 0.63f),
+    "forearms" to TapeLandmark(0.44f, 0.14f, 0.26f),
+    "hips" to TapeLandmark(0.505f, 0.34f, 0.66f),
+    "wrists" to TapeLandmark(0.535f, 0.10f, 0.20f),
+    "thighs" to TapeLandmark(0.625f, 0.34f, 0.50f),
+    "calves" to TapeLandmark(0.815f, 0.35f, 0.48f),
+    "ankles" to TapeLandmark(0.93f, 0.37f, 0.47f),
+)
+
+/**
+ * Always-visible Body Measurement Guide with interactive body silhouette + horizontal tape lines.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BodyMeasurementGuideCard(
+    bodyPaths: BodyFigurePaths?,
+    activePart: String,
+    onSelectPart: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = GymFolioThemeDefaults.palette
+    val silColor = if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color(0xFFD1D5DB)
+    val strokeColor = if (palette.isDark) Color.Black.copy(alpha = 0.48f) else Color(0x33111827)
+    val inactiveLine = palette.labelTertiary.copy(alpha = 0.35f)
+    val accentLine = palette.accent
+    val accentGlow = palette.accent.copy(alpha = 0.22f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.cardSurface)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column {
+            Text("Where to measure", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Tap a landmark for tape placement", color = palette.labelSecondary, fontSize = 11.sp)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(230.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.surfaceHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bodyPaths == null) {
+                Text("Loading body diagram…", color = palette.labelTertiary, fontSize = 12.sp)
+            } else {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 8.dp)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+                ) {
+                    val side = bodyPaths.front
+                    val vb = side.viewBox
+                    val sc = minOf(size.width / vb.width, size.height / vb.height)
+                    val ox = (size.width - vb.width * sc) / 2f - vb.minX * sc
+                    val oy = (size.height - vb.height * sc) / 2f - vb.minY * sc
+
+                    translate(ox, oy) {
+                        scale(sc, sc, pivot = Offset.Zero) {
+                            for ((_, paths) in side.muscles) {
+                                for (p in paths) {
+                                    drawPath(path = p, color = silColor)
+                                    drawPath(path = p, color = strokeColor, style = Stroke(width = 1.6f))
+                                }
+                            }
+                        }
+                    }
+
+                    val bodyLeft = (size.width - vb.width * sc) / 2f
+                    val bodyTop = (size.height - vb.height * sc) / 2f
+                    val bodyW = vb.width * sc
+                    val bodyH = vb.height * sc
+
+                    // Inactive guide lines
+                    GUIDE_LANDMARKS.forEach { (part, lm) ->
+                        if (part != activePart) {
+                            val y = bodyTop + lm.yFrac * bodyH
+                            val x1 = bodyLeft + lm.xStartFrac * bodyW
+                            val x2 = bodyLeft + lm.xEndFrac * bodyW
+                            drawLine(
+                                color = inactiveLine,
+                                start = Offset(x1, y),
+                                end = Offset(x2, y),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+
+                    // Active tape line with glow + endpoint markers
+                    GUIDE_LANDMARKS[activePart]?.let { lm ->
+                        val y = bodyTop + lm.yFrac * bodyH
+                        val x1 = bodyLeft + lm.xStartFrac * bodyW
+                        val x2 = bodyLeft + lm.xEndFrac * bodyW
+                        drawLine(
+                            color = accentGlow,
+                            start = Offset(x1, y),
+                            end = Offset(x2, y),
+                            strokeWidth = 9.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = accentLine,
+                            start = Offset(x1, y),
+                            end = Offset(x2, y),
+                            strokeWidth = 3.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                        drawCircle(color = accentLine, radius = 4.5.dp.toPx(), center = Offset(x1, y))
+                        drawCircle(color = accentLine, radius = 4.5.dp.toPx(), center = Offset(x2, y))
+                    }
+                }
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            GUIDE_TIPS.keys.forEach { part ->
+                val on = activePart == part
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (on) palette.accent else palette.surfaceHigh)
+                        .clickable { onSelectPart(part) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(part.replaceFirstChar { it.uppercase() }, color = if (on) palette.onAccent else palette.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.accentSoft)
+                .padding(10.dp),
+        ) {
+            Text(GUIDE_TIPS[activePart].orEmpty(), color = palette.accentInk, fontSize = 12.sp)
+        }
+    }
+}
+
 @Composable
 private fun StatsBodyPage(
     prefs: AppPreferences,
     bodyLogs: List<BodyMeasurementEntity>,
+    bodyPaths: BodyFigurePaths?,
     onOpenBodyLog: () -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
     val latest = bodyLogs.lastOrNull()
     val first = bodyLogs.firstOrNull()
-    var guideExpanded by remember { mutableStateOf(false) }
     var activeGuidePart by remember { mutableStateOf("waist") }
-
-    val guideTips = remember {
-        mapOf(
-            "neck" to "Just below the larynx (Adam's apple), tape level around the neck.",
-            "shoulders" to "Widest point around both deltoids with arms relaxed at your sides.",
-            "chest" to "Fullest part of chest / nipple line, breathing out naturally.",
-            "waist" to "At the navel, relaxed exhale — key input for US Navy BF%.",
-            "hips" to "Widest point across the glutes with feet together.",
-            "biceps" to "Peak of upper arm (flexed or relaxed — stay consistent).",
-            "forearms" to "Widest part of forearm below the elbow.",
-            "wrists" to "Narrowest point just below the wrist bone.",
-            "thighs" to "Mid-thigh / widest upper leg circumference.",
-            "calves" to "Widest part of lower leg standing evenly.",
-            "ankles" to "Narrowest point above the ankle bone.",
-        )
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -493,6 +650,13 @@ private fun StatsBodyPage(
                         Text("+ Log first entry", color = palette.onAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
+            item {
+                BodyMeasurementGuideCard(
+                    bodyPaths = bodyPaths,
+                    activePart = activeGuidePart,
+                    onSelectPart = { activeGuidePart = it },
+                )
             }
             return@LazyColumn
         }
@@ -554,65 +718,13 @@ private fun StatsBodyPage(
             }
         }
 
-        // Collapsible Where to measure Body Guide
+        // Always-visible Where to measure Body Guide with tape placement diagram
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(palette.cardSurface)
-                    .animateContentSize(GymFolioMotion.SpringSnappyIntSize)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { guideExpanded = !guideExpanded },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("Where to measure", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Tap a landmark for tape placement", color = palette.labelSecondary, fontSize = 11.sp)
-                    }
-                    Text(
-                        text = if (guideExpanded) "Hide" else "Show",
-                        color = palette.labelSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.surfaceHigh)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                if (guideExpanded) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        guideTips.keys.forEach { part ->
-                            val on = activeGuidePart == part
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (on) palette.accent else palette.surfaceHigh)
-                                    .clickable { activeGuidePart = part }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            ) {
-                                Text(part.replaceFirstChar { it.uppercase() }, color = if (on) palette.onAccent else palette.label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.accentSoft)
-                            .padding(10.dp),
-                    ) {
-                        Text(guideTips[activeGuidePart].orEmpty(), color = palette.accentInk, fontSize = 12.sp)
-                    }
-                }
-            }
+            BodyMeasurementGuideCard(
+                bodyPaths = bodyPaths,
+                activePart = activeGuidePart,
+                onSelectPart = { activeGuidePart = it },
+            )
         }
 
         // General & Torso table
@@ -886,52 +998,61 @@ private fun StatsHistoryPage(
 }
 
 /**
- * Full-screen Body Measurement Logger (GM-503) supporting all 20 metrics + live US Navy preview.
+ * Full-screen Body Measurement Logger (GM-503) supporting all 20 metrics + live US Navy preview
+ * + always-visible body diagram + pre-filled latest inputs so you only edit what changed.
  */
 @Composable
 fun BodyLogScreen(
     prefs: AppPreferences,
     latest: BodyMeasurementEntity?,
+    bodyPaths: BodyFigurePaths? = null,
     onBack: () -> Unit,
     onSave: (BodyMeasurementEntity) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
+    val initFtIn = remember(latest?.heightCm) { latest?.heightCm?.let(HeightFormatter::cmToFtIn) }
 
-    var weight by remember { mutableStateOf("") }
-    var heightCm by remember { mutableStateOf("") }
-    var heightFt by remember { mutableStateOf("") }
-    var heightIn by remember { mutableStateOf("") }
-    var neck by remember { mutableStateOf("") }
-    var shoulders by remember { mutableStateOf("") }
-    var chest by remember { mutableStateOf("") }
-    var waist by remember { mutableStateOf("") }
-    var hips by remember { mutableStateOf("") }
-    var bL by remember { mutableStateOf("") }; var bR by remember { mutableStateOf("") }
-    var fL by remember { mutableStateOf("") }; var fR by remember { mutableStateOf("") }
-    var wL by remember { mutableStateOf("") }; var wR by remember { mutableStateOf("") }
-    var tL by remember { mutableStateOf("") }; var tR by remember { mutableStateOf("") }
-    var cL by remember { mutableStateOf("") }; var cR by remember { mutableStateOf("") }
-    var aL by remember { mutableStateOf("") }; var aR by remember { mutableStateOf("") }
+    var activeGuidePart by remember { mutableStateOf("waist") }
+    var weight by remember(latest) { mutableStateOf(latest?.weightKg?.let(::fmtNum).orEmpty()) }
+    var heightCm by remember(latest, prefs.heightUnit) { mutableStateOf(latest?.heightCm?.let(::fmtNum).orEmpty()) }
+    var heightFt by remember(latest, prefs.heightUnit) { mutableStateOf(initFtIn?.feet?.toString().orEmpty()) }
+    var heightIn by remember(latest, prefs.heightUnit) { mutableStateOf(initFtIn?.inches?.toString().orEmpty()) }
+    var neck by remember(latest) { mutableStateOf(latest?.neckCm?.let(::fmtNum).orEmpty()) }
+    var shoulders by remember(latest) { mutableStateOf(latest?.shouldersCm?.let(::fmtNum).orEmpty()) }
+    var chest by remember(latest) { mutableStateOf(latest?.chestCm?.let(::fmtNum).orEmpty()) }
+    var waist by remember(latest) { mutableStateOf(latest?.waistCm?.let(::fmtNum).orEmpty()) }
+    var hips by remember(latest) { mutableStateOf(latest?.hipsCm?.let(::fmtNum).orEmpty()) }
+    var bL by remember(latest) { mutableStateOf(latest?.bicepLCm?.let(::fmtNum).orEmpty()) }
+    var bR by remember(latest) { mutableStateOf(latest?.bicepRCm?.let(::fmtNum).orEmpty()) }
+    var fL by remember(latest) { mutableStateOf(latest?.forearmLCm?.let(::fmtNum).orEmpty()) }
+    var fR by remember(latest) { mutableStateOf(latest?.forearmRCm?.let(::fmtNum).orEmpty()) }
+    var wL by remember(latest) { mutableStateOf(latest?.wristLCm?.let(::fmtNum).orEmpty()) }
+    var wR by remember(latest) { mutableStateOf(latest?.wristRCm?.let(::fmtNum).orEmpty()) }
+    var tL by remember(latest) { mutableStateOf(latest?.thighLCm?.let(::fmtNum).orEmpty()) }
+    var tR by remember(latest) { mutableStateOf(latest?.thighRCm?.let(::fmtNum).orEmpty()) }
+    var cL by remember(latest) { mutableStateOf(latest?.calfLCm?.let(::fmtNum).orEmpty()) }
+    var cR by remember(latest) { mutableStateOf(latest?.calfRCm?.let(::fmtNum).orEmpty()) }
+    var aL by remember(latest) { mutableStateOf(latest?.ankleLCm?.let(::fmtNum).orEmpty()) }
+    var aR by remember(latest) { mutableStateOf(latest?.ankleRCm?.let(::fmtNum).orEmpty()) }
 
     fun resolvedHeightCm(): Double? {
         return if (prefs.heightUnit == HeightUnit.FT) {
-            val ft = heightFt.toIntOrNull()
-            val inc = heightIn.toDoubleOrNull()
+            val ft = heightFt.trim().toIntOrNull()
+            val inc = heightIn.trim().toDoubleOrNull()
             if (ft != null || inc != null) {
-                val base = latest?.heightCm?.let(HeightFormatter::cmToFtIn)
-                HeightFormatter.ftInToCm(ft ?: base?.feet ?: 0, inc ?: base?.inches?.toDouble() ?: 0.0)
-            } else latest?.heightCm
+                HeightFormatter.ftInToCm(ft ?: 0, inc ?: 0.0)
+            } else null
         } else {
-            heightCm.toDoubleOrNull() ?: latest?.heightCm
+            heightCm.trim().toDoubleOrNull()
         }
     }
 
     val preview = BodyMetricsCalculator.calculate(
-        weightKg = weight.toDoubleOrNull() ?: latest?.weightKg,
+        weightKg = weight.trim().toDoubleOrNull(),
         heightCm = resolvedHeightCm(),
-        neckCm = neck.toDoubleOrNull() ?: latest?.neckCm,
-        waistCm = waist.toDoubleOrNull() ?: latest?.waistCm,
-        hipsCm = hips.toDoubleOrNull() ?: latest?.hipsCm,
+        neckCm = neck.trim().toDoubleOrNull(),
+        waistCm = waist.trim().toDoubleOrNull(),
+        hipsCm = hips.trim().toDoubleOrNull(),
         isFemale = prefs.bodyFigure == BodyFigure.FEMALE,
     )
 
@@ -960,7 +1081,11 @@ fun BodyLogScreen(
             }
             Column {
                 Text("Log Measurements", color = palette.label, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("Leave blank to keep previous values", color = palette.labelSecondary, fontSize = 12.sp)
+                Text(
+                    text = if (latest != null) "Pre-filled with latest values — edit what changed" else "Metric kg & cm",
+                    color = palette.labelSecondary,
+                    fontSize = 12.sp,
+                )
             }
         }
 
@@ -987,35 +1112,41 @@ fun BodyLogScreen(
                 PreviewStat("Lean", preview.leanMassKg?.let { "${fmtNum(it)} kg" } ?: "—", palette.label)
             }
 
+            // Always-visible body diagram for reference while editing measurements
+            BodyMeasurementGuideCard(
+                bodyPaths = bodyPaths,
+                activePart = activeGuidePart,
+                onSelectPart = { activeGuidePart = it },
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BodyField("Weight (kg)", weight, latest?.weightKg?.let(::fmtNum), Modifier.weight(1f)) { weight = it }
+                BodyField("Weight (kg)", weight, null, Modifier.weight(1f)) { weight = it }
                 if (prefs.heightUnit == HeightUnit.FT) {
-                    val curFi = latest?.heightCm?.let(HeightFormatter::cmToFtIn)
                     Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BodyField("Height ft", heightFt, curFi?.feet?.toString(), Modifier.weight(1f)) { heightFt = it }
-                        BodyField("in", heightIn, curFi?.inches?.toString(), Modifier.weight(1f)) { heightIn = it }
+                        BodyField("Height ft", heightFt, null, Modifier.weight(1f)) { heightFt = it }
+                        BodyField("in", heightIn, null, Modifier.weight(1f)) { heightIn = it }
                     }
                 } else {
-                    BodyField("Height (cm)", heightCm, latest?.heightCm?.let(::fmtNum), Modifier.weight(1f)) { heightCm = it }
+                    BodyField("Height (cm)", heightCm, null, Modifier.weight(1f)) { heightCm = it }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BodyField("Neck (cm)", neck, latest?.neckCm?.let(::fmtNum), Modifier.weight(1f)) { neck = it }
-                BodyField("Shoulders (cm)", shoulders, latest?.shouldersCm?.let(::fmtNum), Modifier.weight(1f)) { shoulders = it }
+                BodyField("Neck (cm)", neck, null, Modifier.weight(1f)) { neck = it }
+                BodyField("Shoulders (cm)", shoulders, null, Modifier.weight(1f)) { shoulders = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BodyField("Chest (cm)", chest, latest?.chestCm?.let(::fmtNum), Modifier.weight(1f)) { chest = it }
-                BodyField("Waist (cm)", waist, latest?.waistCm?.let(::fmtNum), Modifier.weight(1f)) { waist = it }
+                BodyField("Chest (cm)", chest, null, Modifier.weight(1f)) { chest = it }
+                BodyField("Waist (cm)", waist, null, Modifier.weight(1f)) { waist = it }
             }
-            BodyField("Hips / Glutes (cm)", hips, latest?.hipsCm?.let(::fmtNum), Modifier.fillMaxWidth()) { hips = it }
+            BodyField("Hips / Glutes (cm)", hips, null, Modifier.fillMaxWidth()) { hips = it }
 
             Text("Bilateral Limbs — Left / Right (cm)", color = palette.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            PairField("Biceps", bL, bR, latest?.bicepLCm, latest?.bicepRCm, { bL = it }, { bR = it })
-            PairField("Forearms", fL, fR, latest?.forearmLCm, latest?.forearmRCm, { fL = it }, { fR = it })
-            PairField("Wrists", wL, wR, latest?.wristLCm, latest?.wristRCm, { wL = it }, { wR = it })
-            PairField("Thighs", tL, tR, latest?.thighLCm, latest?.thighRCm, { tL = it }, { tR = it })
-            PairField("Calves", cL, cR, latest?.calfLCm, latest?.calfRCm, { cL = it }, { cR = it })
-            PairField("Ankles", aL, aR, latest?.ankleLCm, latest?.ankleRCm, { aL = it }, { aR = it })
+            PairField("Biceps", bL, bR, null, null, { bL = it }, { bR = it })
+            PairField("Forearms", fL, fR, null, null, { fL = it }, { fR = it })
+            PairField("Wrists", wL, wR, null, null, { wL = it }, { wR = it })
+            PairField("Thighs", tL, tR, null, null, { tL = it }, { tR = it })
+            PairField("Calves", cL, cR, null, null, { cL = it }, { cR = it })
+            PairField("Ankles", aL, aR, null, null, { aL = it }, { aR = it })
 
             Box(
                 modifier = Modifier
@@ -1028,25 +1159,25 @@ fun BodyLogScreen(
                         onSave(
                             BodyMeasurementEntity(
                                 dateIso = today,
-                                weightKg = weight.toDoubleOrNull() ?: latest?.weightKg,
+                                weightKg = weight.trim().toDoubleOrNull(),
                                 heightCm = resolvedHeightCm(),
-                                neckCm = neck.toDoubleOrNull() ?: latest?.neckCm,
-                                shouldersCm = shoulders.toDoubleOrNull() ?: latest?.shouldersCm,
-                                chestCm = chest.toDoubleOrNull() ?: latest?.chestCm,
-                                waistCm = waist.toDoubleOrNull() ?: latest?.waistCm,
-                                hipsCm = hips.toDoubleOrNull() ?: latest?.hipsCm,
-                                bicepLCm = bL.toDoubleOrNull() ?: latest?.bicepLCm,
-                                bicepRCm = bR.toDoubleOrNull() ?: latest?.bicepRCm,
-                                forearmLCm = fL.toDoubleOrNull() ?: latest?.forearmLCm,
-                                forearmRCm = fR.toDoubleOrNull() ?: latest?.forearmRCm,
-                                wristLCm = wL.toDoubleOrNull() ?: latest?.wristLCm,
-                                wristRCm = wR.toDoubleOrNull() ?: latest?.wristRCm,
-                                thighLCm = tL.toDoubleOrNull() ?: latest?.thighLCm,
-                                thighRCm = tR.toDoubleOrNull() ?: latest?.thighRCm,
-                                calfLCm = cL.toDoubleOrNull() ?: latest?.calfLCm,
-                                calfRCm = cR.toDoubleOrNull() ?: latest?.calfRCm,
-                                ankleLCm = aL.toDoubleOrNull() ?: latest?.ankleLCm,
-                                ankleRCm = aR.toDoubleOrNull() ?: latest?.ankleRCm,
+                                neckCm = neck.trim().toDoubleOrNull(),
+                                shouldersCm = shoulders.trim().toDoubleOrNull(),
+                                chestCm = chest.trim().toDoubleOrNull(),
+                                waistCm = waist.trim().toDoubleOrNull(),
+                                hipsCm = hips.trim().toDoubleOrNull(),
+                                bicepLCm = bL.trim().toDoubleOrNull(),
+                                bicepRCm = bR.trim().toDoubleOrNull(),
+                                forearmLCm = fL.trim().toDoubleOrNull(),
+                                forearmRCm = fR.trim().toDoubleOrNull(),
+                                wristLCm = wL.trim().toDoubleOrNull(),
+                                wristRCm = wR.trim().toDoubleOrNull(),
+                                thighLCm = tL.trim().toDoubleOrNull(),
+                                thighRCm = tR.trim().toDoubleOrNull(),
+                                calfLCm = cL.trim().toDoubleOrNull(),
+                                calfRCm = cR.trim().toDoubleOrNull(),
+                                ankleLCm = aL.trim().toDoubleOrNull(),
+                                ankleRCm = aR.trim().toDoubleOrNull(),
                             ),
                         )
                     },

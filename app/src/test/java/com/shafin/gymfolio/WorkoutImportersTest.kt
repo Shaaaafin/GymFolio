@@ -132,29 +132,4 @@ class WorkoutImportersTest {
         assertNull(day.exercises[1].sets[0].weightKg)
         assertFalse(day.exercises[0].isNewCustom)
     }
-
-    @Test
-    fun parsesGymManeJsonWorkoutExport() {
-        val json = """
-            {
-              "name": "Lower A",
-              "exercises": [
-                { "name": "Barbell Full Squat", "sets": 4, "reps": 7, "weightKg": 100 },
-                { "name": "Leg Press", "sets": [{ "reps": 12, "weight": 160 }, { "reps": 12, "weight": 165 }] },
-                { "name": "Cable Kneeling Crunch", "sets": 3, "reps": 12 }
-              ]
-            }
-        """.trimIndent()
-
-        val day = WorkoutImporters.parseGymManeWorkoutJson(json, catalog)
-        assertNotNull(day)
-        assertEquals("Lower A", day!!.name)
-        assertEquals(3, day.exercises.size)
-        assertEquals("squat", day.exercises[0].exerciseId)
-        assertEquals(4, day.exercises[0].sets.size)
-        assertEquals(100.0, day.exercises[0].sets[0].weightKg!!, 0.01)
-        assertEquals(165.0, day.exercises[1].sets[1].weightKg!!, 0.01)
-        assertEquals("cable_crunch", day.exercises[2].exerciseId)
-        assertNull(day.exercises[2].sets[0].weightKg)
-    }
 }

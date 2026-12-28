@@ -1,13 +1,5 @@
 package com.shafin.gymfolio.domain
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.roundToInt
 
 data class CatalogLookup(
@@ -39,7 +31,7 @@ data class ParsedRoutine(
 )
 
 /**
- * Pure Kotlin parsers for AI Markdown workouts/routines and GymMane JSON exports.
+ * Pure Kotlin parsers for AI Markdown workouts and routines.
  * Strictly metric (kg) and reps-first (Reps x Weight kg, optional).
  */
 object WorkoutImporters {
@@ -64,8 +56,6 @@ object WorkoutImporters {
 - Barbell Full Squat | 4 x 7
 - Barbell Romanian Deadlift | 3 x 9
 - Leg Press | 3 x 12"""
-
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private val ALIAS_TO_KEYWORDS = mapOf(
         "barbell full squat" to listOf("back squat", "barbell squat", "squat"),
@@ -285,69 +275,6 @@ object WorkoutImporters {
         flushDay()
         return if (days.isNotEmpty()) ParsedRoutine(routineName, days) else null
     }
-
-    /**
-     * Parses a GymMane workout `.json` export cleanly across its common schemas
-     * (name/title, exercises array with sets array or numeric sets + reps + optional weight).
-     */
-    fun parseGymManeWorkoutJson(jsonText: String, catalog: List<CatalogLookup>): ParsedWorkoutDay? {
-        val root = runCatching { json.parseToJsonElement(jsonText).jsonObject }.getOrNull() ?: return null
-        val workoutName = root.firstString("name", "title", "workoutName", "label")
-            ?.takeIf { it.isNotBlank() } ?: "Imported Workout"
-        val exArray: JsonArray = root["exercises"]?.jsonArray
-            ?: root["items"]?.jsonArray
-            ?: root["workout"]?.jsonObject?.get("exercises")?.jsonArray
-            ?: return null
-
-        val exercises = mutableListOf<ParsedExercise>()
-        for (el in exArray) {
-            val obj = el as? JsonObject ?: continue
-            val rawName = obj.firstString("name", "exerciseName", "title")
-                ?: obj["exercise"]?.jsonObject?.firstString("name", "title")
-                ?: continue
-            val note = obj.firstString("note", "notes") ?: ""
-            val sets = parseJsonSets(obj)
-            val match = resolveExerciseMatch(rawName, catalog)
-            exercises.add(
-                ParsedExercise(
-                    exerciseId = match?.id ?: customIdFor(rawName),
-                    displayName = match?.name ?: rawName,
-                    note = note.ifBlank {
-                        if (match != null && normalizeName(match.name) != normalizeName(rawName)) rawName else ""
-                    },
-                    sets = sets,
-                    isNewCustom = match == null,
-                ),
-            )
-        }
-        return if (exercises.isNotEmpty()) ParsedWorkoutDay(workoutName, exercises) else null
-    }
-
-    private fun parseJsonSets(obj: JsonObject): List<ParsedSet> {
-        val setsEl = obj["sets"]
-        if (setsEl is JsonArray && setsEl.isNotEmpty()) {
-            val parsed = setsEl.mapNotNull { item ->
-                val s = item as? JsonObject ?: return@mapNotNull null
-                val reps = s.firstInt("reps", "targetReps", "count") ?: 10
-                val wKg = s.firstDouble("weightKg", "weight", "targetWeight")?.takeIf { it > 0.0 }?.let(::round1)
-                ParsedSet(reps = reps.coerceAtLeast(1), weightKg = wKg)
-            }
-            if (parsed.isNotEmpty()) return parsed
-        }
-        val count = (obj.firstInt("sets", "setCount", "targetSets") ?: 3).coerceIn(1, 20)
-        val reps = (obj.firstInt("reps", "targetReps", "repCount") ?: 10).coerceAtLeast(1)
-        val wKg = obj.firstDouble("weightKg", "weight", "targetWeight")?.takeIf { it > 0.0 }?.let(::round1)
-        return List(count) { ParsedSet(reps = reps, weightKg = wKg) }
-    }
-
-    private fun JsonObject.firstString(vararg keys: String): String? =
-        keys.firstNotNullOfOrNull { k -> this[k]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } }
-
-    private fun JsonObject.firstInt(vararg keys: String): Int? =
-        keys.firstNotNullOfOrNull { k -> this[k]?.jsonPrimitive?.intOrNull }
-
-    private fun JsonObject.firstDouble(vararg keys: String): Double? =
-        keys.firstNotNullOfOrNull { k -> this[k]?.jsonPrimitive?.doubleOrNull }
 
     private fun customIdFor(name: String): String =
         "cx_" + normalizeName(name).replace(' ', '_').take(40)

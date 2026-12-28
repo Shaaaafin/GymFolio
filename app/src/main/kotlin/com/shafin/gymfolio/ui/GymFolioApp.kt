@@ -787,6 +787,7 @@ fun GymFolioApp(
                 FullscreenOverlay.BodyLog -> BodyLogScreen(
                     prefs = prefs,
                     latest = bodyLogs.lastOrNull(),
+                    bodyPaths = bodyPaths,
                     onBack = ::popOverlay,
                     onSave = { entry ->
                         scope.launch {
@@ -811,6 +812,9 @@ fun GymFolioApp(
                     editingDay = current.editingDay,
                     exercises = exercises,
                     recentExerciseIds = recentIds,
+                    assetCatalog = app.assetCatalog,
+                    artIsDark = artIsDark,
+                    onOpenExerciseDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
                     onBack = ::popOverlay,
                     onSave = { dName, parsedExercises ->
                         scope.launch {
