@@ -38,9 +38,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -68,9 +70,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,10 +93,13 @@ import com.shafin.gymfolio.domain.ActiveSetState
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.ActiveWorkoutPayload
 import com.shafin.gymfolio.domain.ExerciseSearch
+import com.shafin.gymfolio.domain.ExerciseSemantics
 import com.shafin.gymfolio.domain.MuscleMapExerciseInput
 import com.shafin.gymfolio.domain.MuscleMapMapping
 import com.shafin.gymfolio.domain.MuscleSlugBreakdown
 import com.shafin.gymfolio.domain.RotationQueue
+import com.shafin.gymfolio.ui.components.ClearFocusOnImeHide
+import com.shafin.gymfolio.ui.components.ClearFocusOnScroll
 import com.shafin.gymfolio.ui.components.ExerciseIllustration
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.components.MuscleMapView
@@ -157,6 +164,8 @@ fun ActiveWorkoutScreen(
     setBoxSize: SetBoxSize,
     restDefaultSec: Int,
     lastHistoryByExercise: Map<String, Pair<Double, List<Pair<Int, Double?>>>> = emptyMap(),
+    lastBestAssistByExercise: Map<String, Double> = emptyMap(),
+    openPickerInitially: Boolean = false,
     bodyPaths: BodyFigurePaths? = null,
     isRedHeat: Boolean = true,
     onTapMuscle: (String, Map<String, MuscleSlugBreakdown>) -> Unit = { _, _ -> },
@@ -164,16 +173,29 @@ fun ActiveWorkoutScreen(
     onOpenExerciseDemo: (ExerciseEntity) -> Unit = {},
     onMinimize: () -> Unit,
     onUpdatePayload: (ActiveWorkoutPayload, Boolean) -> Unit,
+    onCommitImmediate: (ActiveWorkoutPayload) -> Unit = { onUpdatePayload(it, false) },
     onStartManualRest: (Int) -> Unit,
     onAdjustRest: (Long) -> Unit,
     onSkipRest: () -> Unit,
     onRemoveSetWithUndo: (exIndex: Int, setIndex: Int) -> Unit,
-    onCompleteConfirm: (updateTemplate: Boolean) -> Unit,
+    onCompleteConfirm: (updateTemplate: Boolean, completedSetsOnly: Boolean) -> Unit,
     onPromptEnd: () -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
     val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
     val rowMetrics = remember(setBoxSize) { metricsFor(setBoxSize) }
+    val listState = rememberLazyListState()
+
+    ClearFocusOnImeHide()
+    ClearFocusOnScroll(listState)
+
+    LaunchedEffect(payload.dayId, artIsDark, payload.exercises.size) {
+        val artKeys = payload.exercises.mapNotNull { exercisesById[it.exerciseId]?.artKey }
+        if (artKeys.isNotEmpty()) {
+            assetCatalog.prewarmThumbnails(artKeys, artIsDark)
+        }
+    }
 
     var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(startedAtMs, restEndAtMs) {
@@ -190,9 +212,15 @@ fun ActiveWorkoutScreen(
     var summaryVisible by remember { mutableStateOf(false) }
     var focusedExIndex by remember { mutableStateOf<Int?>(null) }
     var showCompleteSheet by remember { mutableStateOf(false) }
-    var pickerMode by remember { mutableStateOf<PickerMode?>(null) }
+    var pickerMode by remember { mutableStateOf<PickerMode?>(if (openPickerInitially && payload.exercises.isEmpty()) PickerMode.Add else null) }
     val expandedCompletedKeys = remember { mutableStateMapOf<String, Boolean>() }
     val applyDownWeight = remember { mutableStateMapOf<Int, PendingWeightCopy>() }
+
+    LaunchedEffect(openPickerInitially) {
+        if (openPickerInitially && payload.exercises.isEmpty()) {
+            pickerMode = PickerMode.Add
+        }
+    }
 
     var prevRestSec by remember { mutableLongStateOf(restRemainingSec) }
     LaunchedEffect(restRemainingSec) {
@@ -305,10 +333,12 @@ fun ActiveWorkoutScreen(
                                 .background(if (restRunning) palette.accentSoft else palette.surfaceHigh)
                                 .combinedClickable(
                                     onClick = {
+                                        focusManager.clearFocus()
                                         if (restRunning) onSkipRest()
                                         else onStartManualRest(restDefaultSec)
                                     },
                                     onLongClick = {
+                                        focusManager.clearFocus()
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         restPresetMenuOpen = true
                                     },
@@ -421,9 +451,10 @@ fun ActiveWorkoutScreen(
                             )
                             HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
                             DropdownMenuItem(
-                                text = { Text("End workout", color = palette.danger, fontWeight = FontWeight.SemiBold) },
+                                text = { Text("Finish / Discard", color = palette.danger, fontWeight = FontWeight.SemiBold) },
                                 onClick = {
                                     menuOpen = false
+                                    focusManager.clearFocus()
                                     onPromptEnd()
                                 },
                             )
@@ -490,6 +521,7 @@ fun ActiveWorkoutScreen(
                 .fillMaxWidth(),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
@@ -637,9 +669,15 @@ fun ActiveWorkoutScreen(
                     val meta = exercisesById[ex.exerciseId]
                     val cardKey = "${ei}_${ex.exerciseId}"
                     val exDone = ActiveWorkoutLogic.isExerciseCompleted(ex)
+                    val isAssisted = ExerciseSemantics.isAssisted(ex.exerciseId, ex.displayName)
                     // Pending (!exDone) cards NEVER collapse.
                     val isCollapsed = exDone && expandedCompletedKeys[cardKey] != true
-                    val hasPr = ex.prevBestKg > 0.0 && ex.sets.any { it.done && (it.weightKg ?: 0.0) > ex.prevBestKg }
+                    val hasPr = if (isAssisted) {
+                        val prevAssist = ex.prevBestAssistKg
+                        prevAssist != null && ex.sets.any { it.done && it.weightKg != null && it.weightKg >= 0.0 && it.weightKg < prevAssist }
+                    } else {
+                        ex.prevBestKg > 0.0 && ex.sets.any { it.done && (it.weightKg ?: 0.0) > ex.prevBestKg }
+                    }
                     val doneSetsCount = ex.sets.count { it.done }
                     val cardAlpha by animateFloatAsState(
                         targetValue = if (exDone) 0.66f else 1f,
@@ -726,10 +764,12 @@ fun ActiveWorkoutScreen(
                                     }
                                 }
                                 Text(
-                                    text = if (isCollapsed) {
-                                        "${ex.sets.size}/${ex.sets.size} sets complete · tap name to expand"
-                                    } else {
-                                        "$doneSetsCount/${ex.sets.size} done" + if (ex.prevBestKg > 0.0) " · Best ${fmtKg(ex.prevBestKg)}" else ""
+                                    text = when {
+                                        isCollapsed -> "${ex.sets.size}/${ex.sets.size} sets complete · tap name to expand"
+                                        isAssisted -> "$doneSetsCount/${ex.sets.size} done" +
+                                            (ex.prevBestAssistKg?.let { " · Best ${fmtKg(it)} assist" } ?: "") +
+                                            " · Lower = harder"
+                                        else -> "$doneSetsCount/${ex.sets.size} done" + if (ex.prevBestKg > 0.0) " · Best ${fmtKg(ex.prevBestKg)}" else ""
                                     },
                                     color = palette.labelSecondary,
                                     fontSize = 11.sp,
@@ -762,8 +802,12 @@ fun ActiveWorkoutScreen(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (exDone) palette.accent else palette.surfaceHigh)
                                     .clickable {
+                                        focusManager.clearFocus()
                                         val targetDone = !exDone
-                                        if (targetDone) expandedCompletedKeys.remove(cardKey)
+                                        if (targetDone) {
+                                            expandedCompletedKeys.remove(cardKey)
+                                            applyDownWeight.remove(ei)
+                                        }
                                         onUpdatePayload(
                                             payload.updateExercise(ei) { e ->
                                                 e.copy(sets = e.sets.map { it.copy(done = targetDone) })
@@ -793,14 +837,21 @@ fun ActiveWorkoutScreen(
                         }
 
                         if (!isCollapsed) {
-                            // Column headers (strictly Reps left, optional Weight kg right)
+                            // Column headers (strictly Reps left, optional Weight / Assist kg right)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Text("Set", color = palette.labelTertiary, fontSize = 10.5.sp, textAlign = TextAlign.Center, modifier = Modifier.width(24.dp))
                                 Text("Reps", color = palette.labelTertiary, fontSize = 10.5.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                                Text("Weight (kg, opt.)", color = palette.labelTertiary, fontSize = 10.5.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1.08f))
+                                Text(
+                                    text = if (isAssisted) "Assist (kg)" else "Weight (kg, opt.)",
+                                    color = if (isAssisted) palette.accentInk else palette.labelTertiary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (isAssisted) FontWeight.SemiBold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.weight(1.08f),
+                                )
                                 Spacer(Modifier.width(rowMetrics.checkSize))
                             }
 
@@ -811,6 +862,8 @@ fun ActiveWorkoutScreen(
                                     setIndex = si,
                                     set = s,
                                     metrics = rowMetrics,
+                                    isAssisted = isAssisted,
+                                    bodyWeightKg = payload.bodyWeightKg,
                                     pendingCopy = pendingCopy,
                                     onChangeReps = { newReps ->
                                         onUpdatePayload(
@@ -823,12 +876,13 @@ fun ActiveWorkoutScreen(
                                         onUpdatePayload(updatedPayload, false)
                                         if (si == 0 && ex.sets.withIndex().any { (idx, item) -> idx > 0 && !item.done && item.weightKg != newW }) {
                                             applyDownWeight[ei] = PendingWeightCopy(newW)
-                                        } else if (si == 0) {
+                                        } else if (si == 0 || si > 0) {
                                             applyDownWeight.remove(ei)
                                         }
                                     },
                                     onFillPrev = {
                                         if (s.prevReps > 0) {
+                                            focusManager.clearFocus()
                                             onUpdatePayload(
                                                 payload.updateSet(ei, si) {
                                                     it.copy(reps = s.prevReps, weightKg = s.prevWeightKg)
@@ -838,8 +892,9 @@ fun ActiveWorkoutScreen(
                                         }
                                     },
                                     onApplyDown = { targetW ->
+                                        focusManager.clearFocus()
                                         applyDownWeight.remove(ei)
-                                        onUpdatePayload(
+                                        onCommitImmediate(
                                             payload.updateExercise(ei) { e ->
                                                 e.copy(
                                                     sets = e.sets.mapIndexed { idx, item ->
@@ -847,16 +902,22 @@ fun ActiveWorkoutScreen(
                                                     },
                                                 )
                                             },
-                                            false,
                                         )
                                     },
+                                    onDismissApplyDown = {
+                                        focusManager.clearFocus()
+                                        applyDownWeight.remove(ei)
+                                    },
                                     onToggleDone = {
+                                        focusManager.clearFocus()
                                         val nextDone = !s.done
                                         val updated = payload.updateSet(ei, si) { it.copy(done = nextDone) }
+                                        if (si == 0 && nextDone) applyDownWeight.remove(ei)
                                         if (nextDone && ActiveWorkoutLogic.isExerciseCompleted(updated.exercises[ei])) {
                                             expandedCompletedKeys.remove(cardKey)
                                         }
-                                        onUpdatePayload(updated, nextDone)
+                                        if (nextDone) onUpdatePayload(updated, true)
+                                        else onCommitImmediate(updated)
                                     },
                                 )
                             }
@@ -877,11 +938,10 @@ fun ActiveWorkoutScreen(
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
                                             val last = ex.sets.lastOrNull() ?: ActiveSetState(reps = 10, weightKg = null)
-                                            onUpdatePayload(
+                                            onCommitImmediate(
                                                 payload.updateExercise(ei) { e ->
                                                     e.copy(sets = e.sets + last.copy(prevReps = 0, prevWeightKg = null, done = false))
                                                 },
-                                                false,
                                             )
                                         }
                                         .padding(horizontal = 4.dp, vertical = 5.dp),
@@ -958,7 +1018,10 @@ fun ActiveWorkoutScreen(
                         .height(48.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(palette.accent)
-                        .clickable { showCompleteSheet = true }
+                        .clickable {
+                            focusManager.clearFocus()
+                            showCompleteSheet = true
+                        }
                         .padding(horizontal = 24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -999,7 +1062,9 @@ fun ActiveWorkoutScreen(
             onPreviewExercise = onOpenExerciseDemo,
             onPickExercise = { picked ->
                 val hist = lastHistoryByExercise[picked.id]
-                val bestKg = hist?.first ?: 0.0
+                val assisted = ExerciseSemantics.isAssisted(picked.id, picked.name)
+                val bestKg = if (assisted) 0.0 else (hist?.first ?: 0.0)
+                val bestAssistKg = if (assisted) lastBestAssistByExercise[picked.id] else null
                 val prevSets = hist?.second.orEmpty()
                 if (swapIndex != null && swapIndex in payload.exercises.indices) {
                     val old = payload.exercises[swapIndex]
@@ -1008,6 +1073,7 @@ fun ActiveWorkoutScreen(
                         displayName = picked.name,
                         note = "",
                         prevBestKg = bestKg,
+                        prevBestAssistKg = bestAssistKg,
                         sets = old.sets.mapIndexed { si, oldSet ->
                             val ps = prevSets.getOrNull(si) ?: prevSets.lastOrNull()
                             ActiveSetState(
@@ -1020,7 +1086,7 @@ fun ActiveWorkoutScreen(
                         },
                     )
                     applyDownWeight.remove(swapIndex)
-                    onUpdatePayload(payload.updateExercise(swapIndex) { newEx }, false)
+                    onCommitImmediate(payload.updateExercise(swapIndex) { newEx })
                 } else {
                     val defaultCount = if (prevSets.isNotEmpty()) prevSets.size.coerceIn(1, 6) else 3
                     val newEx = ActiveExerciseState(
@@ -1028,6 +1094,7 @@ fun ActiveWorkoutScreen(
                         displayName = picked.name,
                         note = "",
                         prevBestKg = bestKg,
+                        prevBestAssistKg = bestAssistKg,
                         sets = List(defaultCount) { si ->
                             val ps = prevSets.getOrNull(si) ?: prevSets.lastOrNull()
                             ActiveSetState(
@@ -1039,7 +1106,7 @@ fun ActiveWorkoutScreen(
                             )
                         },
                     )
-                    onUpdatePayload(payload.copy(exercises = payload.exercises + newEx), false)
+                    onCommitImmediate(payload.copy(exercises = payload.exercises + newEx))
                 }
                 pickerMode = null
             },
@@ -1047,86 +1114,20 @@ fun ActiveWorkoutScreen(
     }
 
     if (showCompleteSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val structChanged = remember(payload) { ActiveWorkoutLogic.hasStructureChanged(payload) }
-        var updateTpl by remember { mutableStateOf(false) }
-
-        ModalBottomSheet(
-            onDismissRequest = { showCompleteSheet = false },
-            sheetState = sheetState,
-            containerColor = palette.cardSurface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Complete ${payload.dayName}?", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Log this session to History and advance your rotation.", color = palette.labelSecondary, fontSize = 12.sp)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryTile("Time", ActiveWorkoutLogic.formatElapsed(elapsedSec), Modifier.weight(1f))
-                    SummaryTile("Exercises", payload.exercises.size.toString(), Modifier.weight(1f))
-                    SummaryTile("Sets", totalCount.toString(), Modifier.weight(1f))
-                }
-
-                if (structChanged) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.surfaceHigh)
-                            .clickable { updateTpl = !updateTpl }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = updateTpl,
-                            onCheckedChange = { updateTpl = it },
-                            colors = CheckboxDefaults.colors(checkedColor = palette.accent, checkmarkColor = palette.onAccent),
-                        )
-                        Text(
-                            text = "Also update ${payload.dayName} plan with today's changes",
-                            color = palette.label,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.surfaceHigh)
-                            .clickable { showCompleteSheet = false },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("Not yet", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.accent)
-                            .clickable {
-                                showCompleteSheet = false
-                                onCompleteConfirm(structChanged && updateTpl)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("Yes, Complete", color = palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
+        FinishWorkoutSheet(
+            payload = payload,
+            elapsedSec = elapsedSec,
+            onDismiss = { showCompleteSheet = false },
+            onSave = { updateTpl, completedOnly ->
+                showCompleteSheet = false
+                onCompleteConfirm(updateTpl, completedOnly)
+            },
+            onDiscard = {
+                showCompleteSheet = false
+                onPromptEnd()
+            },
+            allowDiscard = !allDone,
+        )
     }
 }
 
@@ -1136,14 +1137,18 @@ private fun ActiveSetRow(
     setIndex: Int,
     set: ActiveSetState,
     metrics: SetRowMetrics,
+    isAssisted: Boolean,
+    bodyWeightKg: Double?,
     pendingCopy: PendingWeightCopy?,
     onChangeReps: (Int) -> Unit,
     onChangeWeight: (Double?) -> Unit,
     onFillPrev: () -> Unit,
     onApplyDown: (Double?) -> Unit,
+    onDismissApplyDown: () -> Unit,
     onToggleDone: () -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
+    val focusManager = LocalFocusManager.current
     val doneBg by animateColorAsState(
         targetValue = if (set.done) palette.accent else palette.surfaceHigh,
         animationSpec = tween(GymFolioMotion.MICRO_COLOR_MS),
@@ -1171,10 +1176,13 @@ private fun ActiveSetRow(
         }
     }
 
-    val beatLast = set.done && set.prevReps > 0 && (
-        (set.weightKg ?: 0.0) > (set.prevWeightKg ?: 0.0) ||
-            ((set.weightKg ?: 0.0) == (set.prevWeightKg ?: 0.0) && set.reps > set.prevReps)
-        )
+    val beatLast = set.done && set.prevReps > 0 && ExerciseSemantics.isBetterSet(
+        isAssisted = isAssisted,
+        weightKg = set.weightKg,
+        reps = set.reps,
+        prevWeightKg = set.prevWeightKg,
+        prevReps = set.prevReps,
+    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1212,6 +1220,7 @@ private fun ActiveSetRow(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(metrics.boxRadius - 2.dp))
                         .clickable {
+                            focusManager.clearFocus()
                             val next = (set.reps - 1).coerceAtLeast(0)
                             repsText = next.toString()
                             onChangeReps(next)
@@ -1229,7 +1238,8 @@ private fun ActiveSetRow(
                     },
                     singleLine = true,
                     cursorBrush = SolidColor(palette.accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     textStyle = TextStyle(
                         color = palette.label,
                         fontSize = metrics.fontSize,
@@ -1245,6 +1255,7 @@ private fun ActiveSetRow(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(metrics.boxRadius - 2.dp))
                         .clickable {
+                            focusManager.clearFocus()
                             val next = set.reps + 1
                             repsText = next.toString()
                             onChangeReps(next)
@@ -1255,7 +1266,7 @@ private fun ActiveSetRow(
                 }
             }
 
-            // Weight box (right, optional kg) with full-height −2.5 / +2.5 touch targets
+            // Weight / Assist box (right, optional kg) with full-height −2.5 / +2.5 touch targets
             Row(
                 modifier = Modifier
                     .weight(1.08f)
@@ -1271,8 +1282,9 @@ private fun ActiveSetRow(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(metrics.boxRadius - 2.dp))
                         .clickable {
+                            focusManager.clearFocus()
                             val next = round1(((set.weightKg ?: 0.0) - 2.5).coerceAtLeast(0.0))
-                            val target = if (next == 0.0) null else next
+                            val target = if (next == 0.0 && !isAssisted) null else next
                             weightText = formatWeightInput(target)
                             onChangeWeight(target)
                         },
@@ -1282,12 +1294,12 @@ private fun ActiveSetRow(
                 }
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     if (weightText.isEmpty()) {
-                        Text("Opt.", color = palette.labelTertiary, fontSize = 11.sp)
+                        Text(if (isAssisted) "0 = BW" else "Opt.", color = palette.labelTertiary, fontSize = 11.sp)
                     }
                     BasicTextField(
                         value = weightText,
                         onValueChange = { raw ->
-                            val cleaned = sanitizeDecimalInput(raw)
+                            val cleaned = ExerciseSemantics.sanitizeDecimalInput(raw)
                             weightText = cleaned
                             if (cleaned.isEmpty()) {
                                 onChangeWeight(null)
@@ -1297,7 +1309,8 @@ private fun ActiveSetRow(
                         },
                         singleLine = true,
                         cursorBrush = SolidColor(palette.accent),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                         textStyle = TextStyle(
                             color = palette.label,
                             fontSize = metrics.fontSize,
@@ -1314,6 +1327,7 @@ private fun ActiveSetRow(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(metrics.boxRadius - 2.dp))
                         .clickable {
+                            focusManager.clearFocus()
                             val next = round1((set.weightKg ?: 0.0) + 2.5)
                             weightText = formatWeightInput(next)
                             onChangeWeight(next)
@@ -1337,9 +1351,29 @@ private fun ActiveSetRow(
             }
         }
 
-        // Tappable "Last:" hint row + "↑ Beat last" badge
-        if (set.prevReps > 0) {
-            val prevLabel = "Last: ${set.prevReps} × ${set.prevWeightKg?.let { fmtKg(it) } ?: "BW"}"
+        // Tappable "Last:" hint row + effective load (for assisted) + "↑ Beat last" badge
+        if (set.prevReps > 0 || (isAssisted && set.weightKg != null && bodyWeightKg != null && bodyWeightKg > 0.0)) {
+            val prevLabel = buildString {
+                if (set.prevReps > 0) {
+                    append("Last: ${set.prevReps} × ")
+                    append(
+                        when {
+                            isAssisted && set.prevWeightKg != null -> "${fmtKg(set.prevWeightKg)} assist"
+                            set.prevWeightKg != null -> fmtKg(set.prevWeightKg)
+                            else -> "BW"
+                        },
+                    )
+                }
+                if (isAssisted && set.weightKg != null && bodyWeightKg != null && bodyWeightKg > 0.0) {
+                    if (isNotEmpty()) append(" · ")
+                    if (set.weightKg == 0.0) {
+                        append("Full BW")
+                    } else {
+                        val eff = (bodyWeightKg - set.weightKg).coerceAtLeast(0.0)
+                        append("~${fmtKg(eff)} lifted")
+                    }
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1354,7 +1388,7 @@ private fun ActiveSetRow(
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .clickable(onClick = onFillPrev)
+                        .clickable(enabled = set.prevReps > 0, onClick = onFillPrev)
                         .padding(horizontal = 2.dp, vertical = 1.dp),
                 )
                 if (beatLast) {
@@ -1368,15 +1402,15 @@ private fun ActiveSetRow(
             }
         }
 
-        // 1-tap "Apply weight to remaining sets" banner on Set 1
+        // Dismissible 1-tap "Apply weight to remaining sets" banner on Set 1
         if (pendingCopy != null) {
-            val wLabel = pendingCopy.weightKg?.let { fmtKg(it) } ?: "BW"
+            val wLabel = pendingCopy.weightKg?.let { fmtKg(it) } ?: if (isAssisted) "0 kg" else "BW"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(palette.accentSoft)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1387,15 +1421,34 @@ private fun ActiveSetRow(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.accent)
-                        .clickable { onApplyDown(pendingCopy.weightKg) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("Apply", color = palette.onAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent)
+                            .clickable { onApplyDown(pendingCopy.weightKg) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("Apply", color = palette.onAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(palette.surfaceHigh)
+                            .clickable(onClick = onDismissApplyDown),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = GymFolioIcons.Close,
+                            contentDescription = "Dismiss",
+                            tint = palette.labelSecondary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1629,15 +1682,31 @@ private fun InWorkoutExercisePickerSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConfirmEndWorkoutSheet(
-    dayName: String,
+fun FinishWorkoutSheet(
+    payload: ActiveWorkoutPayload,
     elapsedSec: Long,
     onDismiss: () -> Unit,
+    onSave: (updateTemplate: Boolean, completedSetsOnly: Boolean) -> Unit,
     onDiscard: () -> Unit,
-    onCompleteInstead: () -> Unit,
+    allowDiscard: Boolean = true,
 ) {
     val palette = GymFolioThemeDefaults.palette
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val doneCount = ActiveWorkoutLogic.completedSets(payload)
+    val totalCount = ActiveWorkoutLogic.totalSets(payload)
+    val allDone = totalCount > 0 && doneCount == totalCount
+    val hasPartial = doneCount > 0 && doneCount < totalCount
+    val isPlanned = payload.routineId.isNotBlank()
+    val structChanged = remember(payload) { isPlanned && ActiveWorkoutLogic.hasStructureChanged(payload) }
+
+    var completedOnly by remember(hasPartial) { mutableStateOf(hasPartial) }
+    var updateTpl by remember { mutableStateOf(false) }
+    var discardArmed by remember { mutableStateOf(false) }
+
+    val displayVolume = remember(payload, allDone, completedOnly, hasPartial) {
+        ActiveWorkoutLogic.totalVolumeKg(payload, onlyCompleted = hasPartial && completedOnly)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1651,50 +1720,199 @@ fun ConfirmEndWorkoutSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("End $dayName?", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "Elapsed time: ${ActiveWorkoutLogic.formatElapsed(elapsedSec)}",
-                    color = palette.labelSecondary,
-                    fontSize = 12.sp,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (allDone || !allowDiscard) {
+                // Clean All-Done confirmation: NO Keep Training, NO Discard, NO scope toggle
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Complete ${payload.dayName}?", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (isPlanned) "Log this session to History and advance your rotation."
+                        else "Log this session to History.",
+                        color = palette.labelSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryTile("Time", ActiveWorkoutLogic.formatElapsed(elapsedSec), Modifier.weight(1f))
+                    SummaryTile("Sets", totalCount.toString(), Modifier.weight(1f))
+                    SummaryTile("Volume", "${fmtVolCompact(displayVolume)} kg", Modifier.weight(1f))
+                }
+
+                if (structChanged) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.surfaceHigh)
+                            .clickable { updateTpl = !updateTpl }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = updateTpl,
+                            onCheckedChange = { updateTpl = it },
+                            colors = CheckboxDefaults.colors(checkedColor = palette.accent, checkmarkColor = palette.onAccent),
+                        )
+                        Text(
+                            text = "Also update ${payload.dayName} plan with today's changes",
+                            color = palette.label,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.surfaceHigh)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Cancel", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent)
+                            .clickable { onSave(structChanged && updateTpl, false) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Yes, Complete", color = palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            } else {
+                // Early / incomplete finish: Save vs 2-tap Discard vs Keep Training
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Finish ${payload.dayName} early?", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Save this partial workout or discard it cleanly.", color = palette.labelSecondary, fontSize = 12.sp)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryTile("Time", ActiveWorkoutLogic.formatElapsed(elapsedSec), Modifier.weight(1f))
+                    SummaryTile("Sets", "$doneCount/$totalCount", Modifier.weight(1f))
+                    SummaryTile("Volume", "${fmtVolCompact(displayVolume)} kg", Modifier.weight(1f))
+                }
+
+                if (hasPartial) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceHigh)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(true to "Completed only ($doneCount)", false to "All sets ($totalCount)").forEach { (isOnly, label) ->
+                            val selected = completedOnly == isOnly
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) palette.cardSurface else Color.Transparent)
+                                    .clickable { completedOnly = isOnly }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) palette.accentInk else palette.labelSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (structChanged && (doneCount > 0 || totalCount > 0)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.surfaceHigh)
+                            .clickable { updateTpl = !updateTpl }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = updateTpl,
+                            onCheckedChange = { updateTpl = it },
+                            colors = CheckboxDefaults.colors(checkedColor = palette.accent, checkmarkColor = palette.onAccent),
+                        )
+                        Text(
+                            text = "Also update ${payload.dayName} plan with today's changes",
+                            color = palette.label,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+
+                if (totalCount > 0) {
+                    val saveLabel = when {
+                        hasPartial && completedOnly -> "Save Workout ($doneCount sets)"
+                        hasPartial -> "Save Workout ($totalCount sets)"
+                        doneCount == 0 -> "Save All ($totalCount sets)"
+                        else -> "Save Workout"
+                    }
+                    val saveBg = if (doneCount > 0) palette.accent else palette.accentSoft
+                    val saveFg = if (doneCount > 0) palette.onAccent else palette.accentInk
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(saveBg)
+                            .clickable { onSave(structChanged && updateTpl, hasPartial && completedOnly) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(saveLabel, color = saveFg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (discardArmed) palette.danger else palette.endBg)
+                        .clickable {
+                            if (doneCount > 0 && !discardArmed) {
+                                discardArmed = true
+                            } else {
+                                onDiscard()
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (discardArmed) {
+                            "Confirm Discard ($doneCount logged set${if (doneCount == 1) "" else "s"})"
+                        } else {
+                            "Discard Without Saving"
+                        },
+                        color = if (discardArmed) Color.White else palette.danger,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(palette.surfaceHigh)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Cancel", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Keep Training", color = palette.labelSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.danger)
-                        .clickable(onClick = onDiscard),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("Yes, End", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(palette.accentSoft)
-                    .border(1.dp, palette.accent, RoundedCornerShape(999.dp))
-                    .clickable(onClick = onCompleteInstead),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Save & Complete Workout Instead", color = palette.accentInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -1705,6 +1923,7 @@ fun ConfirmEndWorkoutSheet(
 fun QuickStartPickerSheet(
     routines: List<RoutineWithDays>,
     onDismiss: () -> Unit,
+    onStartSingleWorkout: () -> Unit,
     onPickDay: (RoutineWithDays, WorkoutDayWithExercises) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
@@ -1726,6 +1945,30 @@ fun QuickStartPickerSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Start Workout", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     Text("Long-press Start anytime to pick a workout", color = palette.labelSecondary, fontSize = 12.sp)
+                }
+            }
+            item(key = "single_workout_freestyle") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.accentSoft)
+                        .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .clickable(onClick = onStartSingleWorkout)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("+ Single Workout (Freestyle)", color = palette.accentInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Ad-hoc session · doesn't shift plan rotation", color = palette.labelSecondary, fontSize = 11.sp)
+                    }
+                    Icon(
+                        imageVector = GymFolioIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = palette.accentInk,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
             routines.forEach { routine ->
@@ -1836,19 +2079,8 @@ private fun ActiveWorkoutPayload.updateSet(
     ex.copy(sets = ex.sets.mapIndexed { idx, s -> if (idx == si) transform(s) else s })
 }
 
-private fun sanitizeDecimalInput(raw: String): String {
-    val sb = StringBuilder()
-    var seenDot = false
-    for (c in raw) {
-        if (c.isDigit()) sb.append(c)
-        else if (c == '.' && !seenDot) {
-            seenDot = true
-            sb.append(c)
-        }
-        if (sb.length >= 6) break
-    }
-    return sb.toString()
-}
+private fun fmtVolCompact(v: Double): String =
+    if (v % 1.0 == 0.0) v.toInt().toString() else round1(v).toString()
 
 private fun formatWeightInput(v: Double?): String = when {
     v == null -> ""

@@ -34,6 +34,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -71,9 +73,11 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -90,6 +94,8 @@ import com.shafin.gymfolio.data.prefs.BodyFigure
 import com.shafin.gymfolio.data.prefs.HeightUnit
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
 import com.shafin.gymfolio.domain.BodyMetricsCalculator
+import com.shafin.gymfolio.domain.CardioMetricsCalculator
+import com.shafin.gymfolio.domain.ExerciseSemantics
 import com.shafin.gymfolio.domain.HeightFormatter
 import com.shafin.gymfolio.domain.HistoryWorkoutSnapshot
 import com.shafin.gymfolio.domain.LoggedExerciseSnapshot
@@ -99,12 +105,14 @@ import com.shafin.gymfolio.domain.MuscleMapMapping
 import com.shafin.gymfolio.domain.MuscleSlugBreakdown
 import com.shafin.gymfolio.domain.ProgressAggregator
 import com.shafin.gymfolio.domain.ProgressPoint
+import com.shafin.gymfolio.ui.components.ClearFocusOnImeHide
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.components.MuscleMapView
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -127,6 +135,7 @@ fun StatsScreen(
     bodyLogs: List<BodyMeasurementEntity>,
     bodyPaths: BodyFigurePaths?,
     isRedHeat: Boolean,
+    parsedMusclesById: Map<String, Pair<List<String>, List<String>>> = emptyMap(),
     onTapMuscle: (String, Map<String, MuscleSlugBreakdown>) -> Unit,
     onExpandMap: (String, Map<String, MuscleSlugBreakdown>) -> Unit,
     onOpenBodyLog: () -> Unit,
@@ -186,8 +195,8 @@ fun StatsScreen(
             modifier = Modifier.weight(1f),
         ) { page ->
             when (page) {
-                0 -> StatsProgressPage(fullHistory, exercisesById)
-                1 -> StatsMusclesPage(fullHistory, exercisesById, bodyPaths, isRedHeat, onTapMuscle, onExpandMap)
+                0 -> StatsProgressPage(fullHistory, exercisesById, bodyLogs.lastOrNull()?.weightKg)
+                1 -> StatsMusclesPage(fullHistory, exercisesById, parsedMusclesById, bodyPaths, isRedHeat, onTapMuscle, onExpandMap)
                 2 -> StatsBodyPage(prefs, bodyLogs, bodyPaths, onOpenBodyLog)
                 else -> StatsHistoryPage(fullHistory, exercisesById, onOpenLogActivity, onDeleteHistoryEntry)
             }
@@ -199,24 +208,33 @@ fun StatsScreen(
 private fun StatsProgressPage(
     fullHistory: List<HistoryEntryWithExercises>,
     exercisesById: Map<String, ExerciseEntity>,
+    bodyWeightKg: Double?,
 ) {
     val palette = GymFolioThemeDefaults.palette
-    val snapshots = remember(fullHistory) {
-        fullHistory.map { h ->
-            HistoryWorkoutSnapshot(
-                dateIso = h.log.dateIso,
-                title = h.log.title,
-                kind = h.log.kind,
-                exercises = h.exercises.map { e ->
-                    LoggedExerciseSnapshot(
-                        exerciseId = e.entity.exerciseId,
-                        sets = e.sets.map { s -> LoggedSetSnapshot(s.reps, s.weightKg) },
-                    )
-                },
-            )
+    val exerciseNames = remember(exercisesById) { exercisesById.mapValues { it.value.name } }
+    val seriesMap by produceState(
+        initialValue = emptyMap<String, List<ProgressPoint>>(),
+        key1 = fullHistory,
+        key2 = exerciseNames,
+        key3 = bodyWeightKg,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val snapshots = fullHistory.map { h ->
+                HistoryWorkoutSnapshot(
+                    dateIso = h.log.dateIso,
+                    title = h.log.title,
+                    kind = h.log.kind,
+                    exercises = h.exercises.map { e ->
+                        LoggedExerciseSnapshot(
+                            exerciseId = e.entity.exerciseId,
+                            sets = e.sets.map { s -> LoggedSetSnapshot(s.reps, s.weightKg) },
+                        )
+                    },
+                )
+            }
+            ProgressAggregator.buildSeries(snapshots, exerciseNames, bodyWeightKg)
         }
     }
-    val seriesMap = remember(snapshots) { ProgressAggregator.buildSeries(snapshots) }
     var useOneRm by remember { mutableStateOf(false) }
     var expandedId by remember { mutableStateOf<String?>(null) }
 
@@ -285,8 +303,13 @@ private fun StatsProgressPage(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(name, color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val isAssisted = ExerciseSemantics.isAssisted(exId, name)
                         Text(
-                            text = "${fmtNum(curVal)} kg · ${if (delta >= 0) "+" else ""}${fmtNum(delta)} kg",
+                            text = if (isAssisted && bodyWeightKg != null && bodyWeightKg > 0.0) {
+                                "~${fmtNum(curVal)} kg lifted · ${if (delta >= 0) "+" else ""}${fmtNum(delta)} kg"
+                            } else {
+                                "${fmtNum(curVal)} kg · ${if (delta >= 0) "+" else ""}${fmtNum(delta)} kg"
+                            },
                             color = palette.accentInk,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -315,13 +338,13 @@ private fun StatsProgressPage(
 private fun StatsMusclesPage(
     fullHistory: List<HistoryEntryWithExercises>,
     exercisesById: Map<String, ExerciseEntity>,
+    parsedMusclesById: Map<String, Pair<List<String>, List<String>>>,
     bodyPaths: BodyFigurePaths?,
     isRedHeat: Boolean,
     onTapMuscle: (String, Map<String, MuscleSlugBreakdown>) -> Unit,
     onExpandMap: (String, Map<String, MuscleSlugBreakdown>) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
-    val json = remember { Json { ignoreUnknownKeys = true } }
     var timeframe by remember { mutableStateOf("30d") }
 
     val minDate = remember(timeframe) {
@@ -332,18 +355,29 @@ private fun StatsMusclesPage(
         }
     }
 
-    val breakdown = remember(fullHistory, exercisesById, minDate) {
-        val inputs = fullHistory
-            .filter { it.log.kind != "activity" && (minDate == null || it.log.dateIso >= minDate) }
-            .flatMap { h ->
-                h.exercises.map { ex ->
-                    val meta = exercisesById[ex.entity.exerciseId]
-                    val pri = meta?.let { runCatching { json.decodeFromString<List<String>>(it.primaryMusclesJson) }.getOrDefault(emptyList()) }.orEmpty()
-                    val sec = meta?.let { runCatching { json.decodeFromString<List<String>>(it.secondaryMusclesJson) }.getOrDefault(emptyList()) }.orEmpty()
-                    MuscleMapExerciseInput(meta?.name ?: ex.entity.exerciseId, ex.sets.size, pri, sec)
+    val breakdown by produceState(
+        initialValue = emptyMap<String, MuscleSlugBreakdown>(),
+        key1 = fullHistory,
+        key2 = parsedMusclesById,
+        key3 = minDate,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val inputs = fullHistory
+                .filter { it.log.kind != "activity" && (minDate == null || it.log.dateIso >= minDate) }
+                .flatMap { h ->
+                    h.exercises.map { ex ->
+                        val meta = exercisesById[ex.entity.exerciseId]
+                        val muscles = parsedMusclesById[ex.entity.exerciseId]
+                        MuscleMapExerciseInput(
+                            meta?.name ?: ex.entity.exerciseId,
+                            ex.sets.size,
+                            muscles?.first.orEmpty(),
+                            muscles?.second.orEmpty(),
+                        )
+                    }
                 }
-            }
-        MuscleMapMapping.computeBreakdown(inputs)
+            MuscleMapMapping.computeBreakdown(inputs)
+        }
     }
 
     val ranked = remember(breakdown) {
@@ -935,9 +969,12 @@ private fun StatsHistoryPage(
 
         if (monthOpen) {
             item {
+                val historyDates = remember(fullHistory) {
+                    fullHistory.associate { it.log.dateIso to (it.log.kind == "activity") }
+                }
                 SingleMonthCalendar(
                     yearMonth = activeMonth,
-                    historyDates = fullHistory.map { it.log.dateIso to (it.log.kind == "activity") }.toMap(),
+                    historyDates = historyDates,
                     onPrev = { activeMonth = activeMonth.minusMonths(1) },
                     onNext = { activeMonth = activeMonth.plusMonths(1) },
                 )
@@ -990,13 +1027,25 @@ private fun StatsHistoryPage(
                             )
                             Text(entry.log.title, color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        val metaText = if (isAct) {
+                            buildList {
+                                add(entry.log.dateIso)
+                                add(dur)
+                                entry.log.distanceKm?.takeIf { it > 0.0 }?.let { add("${fmtNum(it)} km") }
+                                entry.log.speedKmh?.takeIf { it > 0.0 }?.let { add("${fmtNum(it)} km/h") }
+                                entry.log.inclinePct?.takeIf { it > 0.0 }?.let { add("${fmtNum(it)}% inc") }
+                                entry.log.steps?.takeIf { it > 0 }?.let { add("$it steps") }
+                                entry.log.caloriesKcal?.takeIf { it > 0 }?.let { add("~$it kcal") }
+                            }.joinToString(" · ")
+                        } else {
+                            "${entry.log.dateIso} · $dur · ${entry.exercises.size} exercises"
+                        }
                         Text(
-                            text = "${entry.log.dateIso} · $dur" +
-                                if (isAct && entry.log.distanceKm != null) " · ${fmtNum(entry.log.distanceKm)} km"
-                                else if (!isAct) " · ${entry.exercises.size} exercises"
-                                else "",
+                            text = metaText,
                             color = palette.labelSecondary,
                             fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
@@ -1025,6 +1074,30 @@ private fun StatsHistoryPage(
             ) {
                 Text(sel.log.title, color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text("${sel.log.dateIso} · ${ActiveWorkoutLogic.formatElapsed(sel.log.durationSec)}", color = palette.labelSecondary, fontSize = 12.sp)
+                if (sel.log.kind == "activity") {
+                    val chips = buildList {
+                        sel.log.distanceKm?.takeIf { it > 0.0 }?.let { add("Distance" to "${fmtNum(it)} km") }
+                        sel.log.speedKmh?.takeIf { it > 0.0 }?.let { add("Speed" to "${fmtNum(it)} km/h") }
+                        sel.log.inclinePct?.takeIf { it > 0.0 }?.let { add("Incline" to "${fmtNum(it)}%") }
+                        sel.log.steps?.takeIf { it > 0 }?.let { add("Steps" to it.toString()) }
+                        sel.log.caloriesKcal?.takeIf { it > 0 }?.let { add("Burned" to "~$it kcal") }
+                    }
+                    if (chips.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            chips.forEach { (k, v) ->
+                                Column(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.surfaceHigh)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(k, color = palette.labelTertiary, fontSize = 10.sp)
+                                    Text(v, color = palette.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = TextStyle(fontFeatureSettings = "tnum"))
+                                }
+                            }
+                        }
+                    }
+                }
                 if (sel.log.notes.isNotBlank()) {
                     Text(sel.log.notes, color = palette.labelSecondary, fontSize = 13.sp)
                 }
@@ -1148,6 +1221,8 @@ fun BodyLogScreen(
         hipsCm = hips.trim().toDoubleOrNull(),
         isFemale = prefs.bodyFigure == BodyFigure.FEMALE,
     )
+
+    ClearFocusOnImeHide()
 
     Column(
         modifier = Modifier
@@ -1281,74 +1356,364 @@ fun BodyLogScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LogActivitySheet(
-    onDismiss: () -> Unit,
-    onSave: (title: String, category: String, dateIso: String, durationMin: Int, distanceKm: Double?, notes: String) -> Unit,
+fun CardioLogScreen(
+    defaultBodyWeightKg: Double?,
+    onBack: () -> Unit,
+    onSave: (
+        title: String,
+        category: String,
+        dateIso: String,
+        durationMin: Int,
+        distanceKm: Double?,
+        inclinePct: Double?,
+        speedKmh: Double?,
+        steps: Int?,
+        caloriesKcal: Int?,
+        notes: String,
+    ) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var name by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    ClearFocusOnImeHide()
+
+    var name by remember { mutableStateOf("Treadmill") }
     var category by remember { mutableStateOf("Cardio") }
     var duration by remember { mutableStateOf("30") }
-    var distance by remember { mutableStateOf("") }
+    var speed by remember { mutableStateOf("4.8") }
+    var distance by remember { mutableStateOf("2.4") }
+    var incline by remember { mutableStateOf("12") }
+    var steps by remember { mutableStateOf("") }
+    var bodyWeight by remember(defaultBodyWeightKg) {
+        mutableStateOf(defaultBodyWeightKg?.let(::fmtNum) ?: "70")
+    }
     var notes by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = palette.cardSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    val durVal = duration.toDoubleOrNull() ?: 0.0
+    val spdVal = speed.toDoubleOrNull()?.takeIf { it > 0.0 }
+    val distVal = distance.toDoubleOrNull()?.takeIf { it > 0.0 }
+    val incVal = incline.toDoubleOrNull()?.coerceIn(0.0, 30.0)
+    val stepsVal = steps.toIntOrNull()?.takeIf { it > 0 }
+    val wtVal = bodyWeight.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 70.0
+
+    val estimate = remember(name, durVal, spdVal, distVal, incVal, stepsVal, wtVal) {
+        CardioMetricsCalculator.calculate(
+            activityName = name,
+            durationMin = durVal,
+            speedKmh = spdVal,
+            distanceKm = distVal,
+            inclinePct = incVal,
+            steps = stepsVal,
+            bodyWeightKg = wtVal,
+        )
+    }
+
+    val presets = remember {
+        listOf("Treadmill", "Walk", "Run", "Cycling", "Stairmaster", "Sports", "Stretching")
+    }
+
+    fun applyPreset(preset: String) {
+        focusManager.clearFocus()
+        name = preset
+        category = if (preset == "Stretching") "Mobility" else if (preset == "Sports") "Sports" else "Cardio"
+        when (preset) {
+            "Treadmill" -> {
+                duration = "30"; speed = "4.8"; incline = "12"
+                distance = fmtNum(CardioMetricsCalculator.distanceFromSpeed(4.8, 30.0))
+            }
+            "Walk" -> {
+                duration = "35"; speed = "4.5"; incline = "2"
+                distance = fmtNum(CardioMetricsCalculator.distanceFromSpeed(4.5, 35.0))
+            }
+            "Run" -> {
+                duration = "25"; speed = "9.5"; incline = "1"
+                distance = fmtNum(CardioMetricsCalculator.distanceFromSpeed(9.5, 25.0))
+            }
+            "Cycling" -> {
+                duration = "30"; speed = "20"; incline = "0"
+                distance = fmtNum(CardioMetricsCalculator.distanceFromSpeed(20.0, 30.0))
+            }
+            "Stairmaster" -> { duration = "20"; speed = ""; distance = ""; incline = "0" }
+            "Sports" -> { duration = "45"; speed = ""; distance = ""; incline = "0" }
+            "Stretching" -> { duration = "15"; speed = ""; distance = ""; incline = "0" }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.background),
     ) {
+        // Fixed top bar with Back button
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .background(palette.barBackground)
+                .windowInsetsPadding(WindowInsets.statusBars),
         ) {
-            Text("Add Activity / Cardio", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Treadmill Walk", "Run", "Cycling", "Sports", "Stretching").forEach { preset ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.surfaceHigh)
-                            .clickable { name = preset }
-                            .padding(horizontal = 11.dp, vertical = 6.dp),
-                    ) {
-                        Text(preset, color = palette.label, fontSize = 12.sp)
-                    }
-                }
-            }
-            OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Activity name") }, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = duration, onValueChange = { duration = it.filter(Char::isDigit) }, singleLine = true, label = { Text("Duration (min)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                OutlinedTextField(value = distance, onValueChange = { distance = it }, singleLine = true, label = { Text("Distance (km)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
-            }
-            OutlinedTextField(value = notes, onValueChange = { notes = it }, singleLine = true, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth())
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(palette.accent)
-                    .clickable {
-                        if (name.isNotBlank()) {
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            focusManager.clearFocus()
+                            onBack()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(GymFolioIcons.Back, contentDescription = "Back", tint = palette.label, modifier = Modifier.size(21.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Cardio / Treadmill", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Incline, speed, optional steps & kcal", color = palette.labelSecondary, fontSize = 12.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.surfaceHigh)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "${fmtNum(wtVal)} kg",
+                        color = palette.label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = palette.hairline)
+        }
+
+        // Scrollable form body + pinned bottom footer (footer stays tucked behind keyboard)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 92.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presets.forEach { preset ->
+                        val selected = name.equals(preset, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (selected) palette.accent else palette.surfaceHigh)
+                                .clickable { applyPreset(preset) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = preset,
+                                color = if (selected) palette.onAccent else palette.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                // Live ACSM / MET burn card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(palette.accentSoft)
+                        .border(1.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("EST. BURNED", color = palette.accentInk, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
+                        Text(estimate.formulaLabel, color = palette.labelSecondary, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PreviewStat("kcal", "~${estimate.caloriesKcal}", palette.accentInk)
+                        Spacer(Modifier.weight(1f))
+                        PreviewStat("Distance", distVal?.let { "${fmtNum(it)} km" } ?: "—", palette.label)
+                        Spacer(Modifier.weight(1f))
+                        PreviewStat("Pace", estimate.paceText, palette.label)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Activity name") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.hairline,
+                        focusedTextColor = palette.label,
+                        unfocusedTextColor = palette.label,
+                    ),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BodyField("Duration (min)", duration, "30", Modifier.weight(1f)) { nv ->
+                        val cleaned = ExerciseSemantics.sanitizeDecimalInput(nv)
+                        duration = cleaned
+                        val d = cleaned.toDoubleOrNull() ?: 0.0
+                        val s = speed.toDoubleOrNull() ?: 0.0
+                        if (d > 0.0 && s > 0.0) {
+                            distance = fmtNum(CardioMetricsCalculator.distanceFromSpeed(s, d))
+                        }
+                    }
+                    BodyField("Speed (km/h)", speed, "4.8", Modifier.weight(1f)) { nv ->
+                        val cleaned = ExerciseSemantics.sanitizeDecimalInput(nv)
+                        speed = cleaned
+                        val s = cleaned.toDoubleOrNull() ?: 0.0
+                        val d = duration.toDoubleOrNull() ?: 0.0
+                        if (d > 0.0 && s > 0.0) {
+                            distance = fmtNum(CardioMetricsCalculator.distanceFromSpeed(s, d))
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BodyField("Distance (km)", distance, "auto", Modifier.weight(1f)) { nv ->
+                        val cleaned = ExerciseSemantics.sanitizeDecimalInput(nv)
+                        distance = cleaned
+                        val dist = cleaned.toDoubleOrNull() ?: 0.0
+                        val d = duration.toDoubleOrNull() ?: 0.0
+                        if (d > 0.0 && dist > 0.0) {
+                            speed = fmtNum(CardioMetricsCalculator.speedFromDistance(dist, d))
+                        }
+                    }
+                    BodyField("Body weight (kg)", bodyWeight, "70", Modifier.weight(1f)) { nv ->
+                        bodyWeight = ExerciseSemantics.sanitizeDecimalInput(nv)
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BodyField("Incline / Elevation (%)", incline, "0", Modifier.fillMaxWidth()) { nv ->
+                        incline = ExerciseSemantics.sanitizeDecimalInput(nv)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 3, 6, 10, 12, 15).forEach { pct ->
+                            val selected = (incline.toDoubleOrNull()?.roundToInt() ?: -1) == pct
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) palette.accent else palette.surfaceHigh)
+                                    .clickable {
+                                        focusManager.clearFocus()
+                                        incline = pct.toString()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = "$pct%",
+                                    color = if (selected) palette.onAccent else palette.labelSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                BodyField(
+                    label = "Approx. Steps (optional)",
+                    value = steps,
+                    hint = estimate.estimatedSteps?.let { "Auto est. ~$it steps" } ?: "Optional watch count",
+                    modifier = Modifier.fillMaxWidth(),
+                ) { nv ->
+                    steps = nv.filter(Char::isDigit).take(6)
+                }
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    singleLine = true,
+                    label = { Text("Notes (optional)") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.hairline,
+                        focusedTextColor = palette.label,
+                        unfocusedTextColor = palette.label,
+                    ),
+                )
+            }
+
+            // Pinned bottom bar with Save Workout (no scrolling required!)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(palette.barBackground)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = "~${estimate.caloriesKcal} kcal",
+                        color = palette.accentInk,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Text(
+                        text = distVal?.let { "${fmtNum(it)} km" } ?: "${durVal.roundToInt()} min",
+                        color = palette.labelSecondary,
+                        fontSize = 11.5.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.accent)
+                        .clickable {
+                            focusManager.clearFocus()
+                            val cleanTitle = name.trim().ifBlank { "Cardio" }
+                            val finalSteps = stepsVal ?: estimate.estimatedSteps
                             onSave(
-                                name.trim(),
+                                cleanTitle,
                                 category,
                                 LocalDate.now().toString(),
-                                duration.toIntOrNull() ?: 30,
-                                distance.toDoubleOrNull(),
+                                durVal.roundToInt().coerceAtLeast(1),
+                                distVal,
+                                incVal?.takeIf { it > 0.0 },
+                                spdVal,
+                                finalSteps,
+                                estimate.caloriesKcal,
                                 notes.trim(),
                             )
                         }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Add to History", color = palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        .padding(horizontal = 24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Save Workout", color = palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -1567,13 +1932,15 @@ private fun BodyField(
     onFocused: (() -> Unit)? = null,
     onChange: (String) -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = value,
-        onValueChange = { onChange(it.take(6)) },
+        onValueChange = { onChange(it.take(8)) },
         singleLine = true,
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         placeholder = if (!hint.isNullOrBlank()) ({ Text(hint) }) else null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         modifier = modifier.then(
             if (onFocused != null) Modifier.onFocusChanged { if (it.isFocused) onFocused() }
             else Modifier,

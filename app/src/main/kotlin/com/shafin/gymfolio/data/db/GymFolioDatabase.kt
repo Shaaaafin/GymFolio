@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -18,7 +20,7 @@ import androidx.room.RoomDatabase
         BodyMeasurementEntity::class,
         ActiveDraftEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class GymFolioDatabase : RoomDatabase() {
@@ -29,6 +31,15 @@ abstract class GymFolioDatabase : RoomDatabase() {
     abstract fun activeDraftDao(): ActiveDraftDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE history_logs ADD COLUMN inclinePct REAL")
+                db.execSQL("ALTER TABLE history_logs ADD COLUMN speedKmh REAL")
+                db.execSQL("ALTER TABLE history_logs ADD COLUMN steps INTEGER")
+                db.execSQL("ALTER TABLE history_logs ADD COLUMN caloriesKcal INTEGER")
+            }
+        }
+
         @Volatile
         private var instance: GymFolioDatabase? = null
 
@@ -39,6 +50,7 @@ abstract class GymFolioDatabase : RoomDatabase() {
                     GymFolioDatabase::class.java,
                     "gymfolio.db",
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .build()
                     .also { instance = it }

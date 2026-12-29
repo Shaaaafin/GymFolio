@@ -1,10 +1,12 @@
 package com.shafin.gymfolio.domain
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.roundToInt
 
+@Immutable
 @Serializable
 data class ActiveSetState(
     val reps: Int,
@@ -14,6 +16,7 @@ data class ActiveSetState(
     val done: Boolean = false,
 )
 
+@Immutable
 @Serializable
 data class ActiveExerciseState(
     val exerciseId: String,
@@ -21,8 +24,10 @@ data class ActiveExerciseState(
     val note: String = "",
     val prevBestKg: Double = 0.0,
     val sets: List<ActiveSetState>,
+    val prevBestAssistKg: Double? = null,
 )
 
+@Immutable
 @Serializable
 data class ActiveWorkoutPayload(
     val routineId: String,
@@ -32,8 +37,10 @@ data class ActiveWorkoutPayload(
     val originalSetCounts: List<Int>,
     val exercises: List<ActiveExerciseState>,
     val originalExerciseIds: List<String> = emptyList(),
+    val bodyWeightKg: Double? = null,
 )
 
+@Immutable
 data class CompletedWorkoutSummary(
     val dayName: String,
     val durationText: String,
@@ -81,22 +88,47 @@ object ActiveWorkoutLogic {
     fun detectPrs(payload: ActiveWorkoutPayload): List<String> {
         val prs = mutableListOf<String>()
         for (ex in payload.exercises) {
-            if (ex.prevBestKg <= 0.0) continue
-            val bestToday = ex.sets
-                .filter { it.done && it.weightKg != null && it.weightKg > 0.0 }
-                .maxOfOrNull { it.weightKg!! }
-                ?: continue
-            if (bestToday > ex.prevBestKg) {
-                val formatted = if (bestToday % 1.0 == 0.0) bestToday.toInt().toString() else round1(bestToday).toString()
-                prs.add("${ex.displayName}: $formatted kg")
+            if (ExerciseSemantics.isAssisted(ex.exerciseId, ex.displayName)) {
+                val prevBest = ex.prevBestAssistKg ?: continue
+                val lowestToday = ex.sets
+                    .filter { it.done && it.weightKg != null && it.weightKg >= 0.0 }
+                    .minOfOrNull { it.weightKg!! }
+                    ?: continue
+                if (lowestToday < prevBest) {
+                    if (lowestToday == 0.0) {
+                        prs.add("${ex.displayName}: 0 kg assist (BW)")
+                    } else {
+                        val formatted = if (lowestToday % 1.0 == 0.0) lowestToday.toInt().toString() else round1(lowestToday).toString()
+                        prs.add("${ex.displayName}: $formatted kg assist")
+                    }
+                }
+            } else {
+                if (ex.prevBestKg <= 0.0) continue
+                val bestToday = ex.sets
+                    .filter { it.done && it.weightKg != null && it.weightKg > 0.0 }
+                    .maxOfOrNull { it.weightKg!! }
+                    ?: continue
+                if (bestToday > ex.prevBestKg) {
+                    val formatted = if (bestToday % 1.0 == 0.0) bestToday.toInt().toString() else round1(bestToday).toString()
+                    prs.add("${ex.displayName}: $formatted kg")
+                }
             }
         }
         return prs
     }
 
-    fun totalVolumeKg(payload: ActiveWorkoutPayload): Double {
+    fun totalVolumeKg(payload: ActiveWorkoutPayload, onlyCompleted: Boolean = false): Double {
         val raw = payload.exercises.sumOf { ex ->
-            ex.sets.sumOf { s -> (s.weightKg ?: 0.0) * s.reps }
+            ex.sets
+                .filter { !onlyCompleted || it.done }
+                .sumOf { s ->
+                    ExerciseSemantics.effectiveLoadKg(
+                        ex.exerciseId,
+                        ex.displayName,
+                        s.weightKg,
+                        payload.bodyWeightKg,
+                    ) * s.reps
+                }
         }
         return round1(raw)
     }

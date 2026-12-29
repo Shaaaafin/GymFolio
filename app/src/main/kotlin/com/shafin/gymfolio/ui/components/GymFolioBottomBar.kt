@@ -215,7 +215,7 @@ fun GymFolioBottomBar(
                         close()
                     }
                     clipPath(leftPath) { drawRect(palette.accent) }
-                    clipPath(rightPath) { drawRect(palette.endBg) }
+                    clipPath(rightPath) { drawRect(palette.surfaceHigh) }
                     drawLine(
                         color = palette.barBackground,
                         start = Offset(w * 0.56f, 0f),
@@ -249,8 +249,8 @@ fun GymFolioBottomBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "End",
-                            color = palette.danger,
+                            text = "Finish",
+                            color = palette.label,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.offset(x = 2.dp),

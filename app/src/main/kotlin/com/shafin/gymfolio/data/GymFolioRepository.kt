@@ -1,5 +1,6 @@
 package com.shafin.gymfolio.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.withTransaction
 import com.shafin.gymfolio.data.assets.AssetCatalogLoader
 import com.shafin.gymfolio.data.db.ActiveDraftEntity
@@ -24,6 +25,7 @@ import com.shafin.gymfolio.domain.BackupRoutine
 import com.shafin.gymfolio.domain.BackupSet
 import com.shafin.gymfolio.domain.BackupWorkoutDay
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
+import com.shafin.gymfolio.domain.ExerciseSemantics
 import com.shafin.gymfolio.domain.GymFolioBackupV1
 import com.shafin.gymfolio.domain.ParsedExercise
 import com.shafin.gymfolio.domain.ParsedRoutine
@@ -32,6 +34,8 @@ import com.shafin.gymfolio.domain.ParsedWorkoutDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -39,11 +43,13 @@ import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.util.UUID
 
+@Immutable
 data class TemplateExerciseWithSets(
     val entity: TemplateExerciseEntity,
     val sets: List<TemplateSetEntity>,
 )
 
+@Immutable
 data class WorkoutDayWithExercises(
     val day: WorkoutDayEntity,
     val exercises: List<TemplateExerciseWithSets>,
@@ -51,16 +57,19 @@ data class WorkoutDayWithExercises(
     val totalSets: Int get() = exercises.sumOf { it.sets.size }
 }
 
+@Immutable
 data class RoutineWithDays(
     val routine: RoutineEntity,
     val days: List<WorkoutDayWithExercises>,
 )
 
+@Immutable
 data class HistoryExerciseWithSets(
     val entity: LoggedExerciseEntity,
     val sets: List<LoggedSetEntity>,
 )
 
+@Immutable
 data class HistoryEntryWithExercises(
     val log: HistoryLogEntity,
     val exercises: List<HistoryExerciseWithSets>,
@@ -96,7 +105,7 @@ class GymFolioRepository(
         db.exerciseDao().upsertAll(entities)
     }
 
-    fun observeExercises(): Flow<List<ExerciseEntity>> = db.exerciseDao().observeAll()
+    fun observeExercises(): Flow<List<ExerciseEntity>> = db.exerciseDao().observeAll().distinctUntilChanged()
 
     suspend fun createCustomExercise(
         name: String,
@@ -147,7 +156,7 @@ class GymFolioRepository(
                         },
                 )
             }
-        }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     suspend fun logActivity(
         title: String,
@@ -156,6 +165,10 @@ class GymFolioRepository(
         durationMin: Int,
         distanceKm: Double?,
         notes: String,
+        inclinePct: Double? = null,
+        speedKmh: Double? = null,
+        steps: Int? = null,
+        caloriesKcal: Int? = null,
     ) = withContext(Dispatchers.IO) {
         db.historyDao().upsertLog(
             HistoryLogEntity(
@@ -167,6 +180,10 @@ class GymFolioRepository(
                 category = category,
                 durationSec = durationMin.coerceAtLeast(0) * 60L,
                 distanceKm = distanceKm?.takeIf { it > 0.0 },
+                inclinePct = inclinePct?.takeIf { it >= 0.0 },
+                speedKmh = speedKmh?.takeIf { it > 0.0 },
+                steps = steps?.takeIf { it > 0 },
+                caloriesKcal = caloriesKcal?.takeIf { it > 0 },
                 notes = notes.trim(),
             ),
         )
@@ -225,6 +242,10 @@ class GymFolioRepository(
                     routineName = h.log.routineName,
                     durationSec = h.log.durationSec,
                     distanceKm = h.log.distanceKm,
+                    inclinePct = h.log.inclinePct,
+                    speedKmh = h.log.speedKmh,
+                    steps = h.log.steps,
+                    caloriesKcal = h.log.caloriesKcal,
                     notes = h.log.notes,
                     category = h.log.category,
                     prsJson = h.log.prsJson,
@@ -314,6 +335,10 @@ class GymFolioRepository(
                         routineName = h.routineName,
                         durationSec = h.durationSec,
                         distanceKm = h.distanceKm,
+                        inclinePct = h.inclinePct,
+                        speedKmh = h.speedKmh,
+                        steps = h.steps,
+                        caloriesKcal = h.caloriesKcal,
                         notes = h.notes,
                         category = h.category,
                         prsJson = h.prsJson,
@@ -352,7 +377,7 @@ class GymFolioRepository(
         }
     }
 
-    fun observeBodyMeasurements(): Flow<List<BodyMeasurementEntity>> = db.bodyMeasurementDao().observeAll()
+    fun observeBodyMeasurements(): Flow<List<BodyMeasurementEntity>> = db.bodyMeasurementDao().observeAll().distinctUntilChanged()
 
     fun observeActiveDraft(): Flow<ActiveDraftEntity?> = db.activeDraftDao().observeDraft()
 
@@ -378,10 +403,30 @@ class GymFolioRepository(
         db.activeDraftDao().clearDraft()
     }
 
+    suspend fun startSingleWorkoutDraft(
+        title: String = "Single Workout",
+        bodyWeightKg: Double? = null,
+    ): Pair<ActiveWorkoutPayload, Long> = withContext(Dispatchers.IO) {
+        val payload = ActiveWorkoutPayload(
+            routineId = "",
+            routineName = "Single Workout",
+            dayId = "single_${UUID.randomUUID().toString().take(8)}",
+            dayName = title.ifBlank { "Single Workout" },
+            originalSetCounts = emptyList(),
+            exercises = emptyList(),
+            originalExerciseIds = emptyList(),
+            bodyWeightKg = bodyWeightKg,
+        )
+        val startedAtMs = System.currentTimeMillis()
+        saveActiveDraft(payload, startedAtMs, null)
+        payload to startedAtMs
+    }
+
     suspend fun startWorkoutDraft(
         routine: RoutineWithDays,
         day: WorkoutDayWithExercises,
         exercisesById: Map<String, ExerciseEntity>,
+        bodyWeightKg: Double? = null,
     ): Pair<ActiveWorkoutPayload, Long> = withContext(Dispatchers.IO) {
         val workoutLogs = db.historyDao().getAllWorkoutLogsOrdered()
         val loggedExercises = db.historyDao().getAllLoggedExercises()
@@ -396,22 +441,33 @@ class GymFolioRepository(
             }
         }
         val bestKgByExercise = mutableMapOf<String, Double>()
+        val bestAssistKgByExercise = mutableMapOf<String, Double>()
         for (le in loggedExercises) {
-            val maxW = loggedSetsByEx[le.id]
-                ?.mapNotNull { it.weightKg }
-                ?.maxOrNull() ?: continue
-            val prev = bestKgByExercise[le.exerciseId] ?: 0.0
-            if (maxW > prev) bestKgByExercise[le.exerciseId] = maxW
+            val sets = loggedSetsByEx[le.id] ?: continue
+            val maxW = sets.mapNotNull { it.weightKg }.maxOrNull()
+            if (maxW != null && maxW > (bestKgByExercise[le.exerciseId] ?: 0.0)) {
+                bestKgByExercise[le.exerciseId] = maxW
+            }
+            val minAssist = sets.mapNotNull { it.weightKg }.filter { it >= 0.0 }.minOrNull()
+            if (minAssist != null) {
+                val prevAssist = bestAssistKgByExercise[le.exerciseId]
+                if (prevAssist == null || minAssist < prevAssist) {
+                    bestAssistKgByExercise[le.exerciseId] = minAssist
+                }
+            }
         }
 
         val activeExercises = day.exercises.map { te ->
             val exMeta = exercisesById[te.entity.exerciseId]
+            val displayName = exMeta?.name ?: te.entity.exerciseId
+            val assisted = ExerciseSemantics.isAssisted(te.entity.exerciseId, displayName)
             val lastSets = latestSetsByExercise[te.entity.exerciseId]
             ActiveExerciseState(
                 exerciseId = te.entity.exerciseId,
-                displayName = exMeta?.name ?: te.entity.exerciseId,
+                displayName = displayName,
                 note = te.entity.note,
-                prevBestKg = bestKgByExercise[te.entity.exerciseId] ?: 0.0,
+                prevBestKg = if (assisted) 0.0 else (bestKgByExercise[te.entity.exerciseId] ?: 0.0),
+                prevBestAssistKg = if (assisted) bestAssistKgByExercise[te.entity.exerciseId] else null,
                 sets = te.sets.mapIndexed { si, s ->
                     val prevSet = lastSets?.getOrNull(si) ?: lastSets?.lastOrNull()
                     ActiveSetState(
@@ -433,6 +489,7 @@ class GymFolioRepository(
             originalSetCounts = activeExercises.map { it.sets.size },
             exercises = activeExercises,
             originalExerciseIds = activeExercises.map { it.exerciseId },
+            bodyWeightKg = bodyWeightKg,
         )
         val startedAtMs = System.currentTimeMillis()
         saveActiveDraft(payload, startedAtMs, null)
@@ -443,12 +500,27 @@ class GymFolioRepository(
         payload: ActiveWorkoutPayload,
         startedAtMs: Long,
         updateTemplate: Boolean,
+        completedSetsOnly: Boolean = false,
     ): CompletedWorkoutSummary = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val durationSec = ((nowMs - startedAtMs) / 1000L).coerceAtLeast(1L)
-        val prs = ActiveWorkoutLogic.detectPrs(payload)
-        val volumeKg = ActiveWorkoutLogic.totalVolumeKg(payload)
-        val totalSetsCount = ActiveWorkoutLogic.totalSets(payload)
+        val effectivePayload = if (completedSetsOnly) {
+            payload.copy(
+                exercises = payload.exercises.mapNotNull { ex ->
+                    val doneSets = ex.sets.filter { it.done }
+                    if (doneSets.isEmpty()) null else ex.copy(sets = doneSets)
+                },
+            )
+        } else {
+            payload.copy(
+                exercises = payload.exercises.map { ex ->
+                    ex.copy(sets = ex.sets.map { it.copy(done = true) })
+                },
+            )
+        }
+        val prs = ActiveWorkoutLogic.detectPrs(effectivePayload)
+        val volumeKg = ActiveWorkoutLogic.totalVolumeKg(effectivePayload)
+        val totalSetsCount = ActiveWorkoutLogic.totalSets(effectivePayload)
         val logId = "h_${UUID.randomUUID().toString().take(8)}"
         val todayIso = LocalDate.now().toString()
 
@@ -465,7 +537,7 @@ class GymFolioRepository(
         )
         val loggedEx = mutableListOf<LoggedExerciseEntity>()
         val loggedSets = mutableListOf<LoggedSetEntity>()
-        payload.exercises.forEachIndexed { ei, ex ->
+        effectivePayload.exercises.forEachIndexed { ei, ex ->
             val leId = "le_${UUID.randomUUID().toString().take(8)}"
             loggedEx.add(
                 LoggedExerciseEntity(
@@ -488,11 +560,13 @@ class GymFolioRepository(
             }
         }
         db.historyDao().saveFullWorkout(logEntity, loggedEx, loggedSets)
-        db.routineDao().updateLastCompletedDay(payload.routineId, payload.dayId)
+        if (payload.routineId.isNotBlank()) {
+            db.routineDao().updateLastCompletedDay(payload.routineId, payload.dayId)
+        }
 
-        if (updateTemplate) {
+        if (updateTemplate && payload.routineId.isNotBlank()) {
             val existingSortOrder = db.routineDao().getDayById(payload.dayId)?.sortOrder ?: 0
-            val parsedExercises = payload.exercises.map { ex ->
+            val parsedExercises = effectivePayload.exercises.map { ex ->
                 ParsedExercise(
                     exerciseId = ex.exerciseId,
                     displayName = ex.displayName,
@@ -533,7 +607,7 @@ class GymFolioRepository(
                 .map { it.exerciseId }
             val fallback = template.map { it.exerciseId }
             (fromHistory + fallback).distinct().take(limit)
-        }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     fun observeRoutinesWithDays(): Flow<List<RoutineWithDays>> =
         combine(
@@ -562,7 +636,7 @@ class GymFolioRepository(
                     }
                 RoutineWithDays(routine = routine, days = dayModels)
             }
-        }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     suspend fun createRoutine(
         name: String,

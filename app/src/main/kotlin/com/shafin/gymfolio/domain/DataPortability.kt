@@ -50,6 +50,10 @@ data class BackupHistoryLog(
     val routineName: String = "",
     val durationSec: Long = 0L,
     val distanceKm: Double? = null,
+    val inclinePct: Double? = null,
+    val speedKmh: Double? = null,
+    val steps: Int? = null,
+    val caloriesKcal: Int? = null,
     val notes: String = "",
     val category: String = "",
     val prsJson: String = "[]",
@@ -188,8 +192,12 @@ object DataPortability {
                 val dur = ActiveWorkoutLogic.formatElapsed(h.log.durationSec)
                 if (h.log.kind == "activity") {
                     val dist = h.log.distanceKm?.let { " · ${fmt(it)} km" } ?: ""
+                    val spd = h.log.speedKmh?.let { " · ${fmt(it)} km/h" } ?: ""
+                    val inc = h.log.inclinePct?.takeIf { it > 0.0 }?.let { " · ${fmt(it)}% incline" } ?: ""
+                    val stp = h.log.steps?.takeIf { it > 0 }?.let { " · $it steps" } ?: ""
+                    val cal = h.log.caloriesKcal?.takeIf { it > 0 }?.let { " · ~$it kcal" } ?: ""
                     val note = if (h.log.notes.isNotBlank()) " · ${h.log.notes}" else ""
-                    out.appendLine("- **${h.log.dateIso}** — **${h.log.title}** (${h.log.category.ifBlank { "Activity" }}) · $dur$dist$note")
+                    out.appendLine("- **${h.log.dateIso}** — **${h.log.title}** (${h.log.category.ifBlank { "Activity" }}) · $dur$dist$spd$inc$stp$cal$note")
                 } else {
                     out.appendLine("- **${h.log.dateIso}** — **${h.log.title}** (${h.log.routineName}) · $dur")
                     for (ex in h.exercises) {

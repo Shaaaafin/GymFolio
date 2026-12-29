@@ -83,6 +83,7 @@ fun HomeScreen(
     onOpenStatsMuscles: () -> Unit,
     onOpenStatsBody: () -> Unit,
     onQuickBodyLog: () -> Unit,
+    onOpenQuickLog: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = GymFolioThemeDefaults.palette
@@ -118,22 +119,56 @@ fun HomeScreen(
         contentPadding = PaddingValues(top = 6.dp, bottom = 44.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Band 1: Airy editorial greeting
+        // Band 1: Airy editorial greeting + clean "+ Quick Log" pill
         item(key = "greeting") {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    text = greeting,
-                    color = palette.label,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.5).sp,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "Small steps build lasting strength.",
-                    color = palette.labelSecondary,
-                    fontSize = 13.sp,
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = greeting,
+                        color = palette.label,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.5).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "Small steps build lasting strength.",
+                        color = palette.labelSecondary,
+                        fontSize = 13.sp,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.accentSoft)
+                        .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .clickable(onClick = onOpenQuickLog)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = GymFolioIcons.Plus,
+                        contentDescription = null,
+                        tint = palette.accentInk,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "Quick Log",
+                        color = palette.accentInk,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 

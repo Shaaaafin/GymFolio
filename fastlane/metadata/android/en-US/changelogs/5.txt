@@ -1,0 +1,7 @@
+- Edit Workout weight steppers, decimal fix, and dismissible bulk-apply banner
+- Focus hygiene to clear blinking cursors on scroll, keyboard hide, and actions
+- Assisted exercise mode (lower assist = harder, BW load & PRs)
+- Resume/Finish capsule and smart completion sheet
+- Home Quick Log with Single (Freestyle) Workout picker
+- Full-screen Cardio/Treadmill logger (incline, speed, steps, ACSM kcal, Room v2)
+- Smoother scrolling and background performance upgrades

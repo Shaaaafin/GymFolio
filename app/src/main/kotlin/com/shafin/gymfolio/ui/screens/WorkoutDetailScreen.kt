@@ -26,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,13 @@ fun WorkoutDetailScreen(
     onExpandMap: (String, Map<String, MuscleSlugBreakdown>) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
+
+    LaunchedEffect(day.day.id, artIsDark) {
+        val artKeys = day.exercises.mapNotNull { exercisesById[it.entity.exerciseId]?.artKey }
+        if (artKeys.isNotEmpty()) {
+            assetCatalog.prewarmThumbnails(artKeys, artIsDark)
+        }
+    }
 
     val breakdown = remember(day, exercisesById, parsedMusclesById) {
         val inputs = day.exercises.map { te ->

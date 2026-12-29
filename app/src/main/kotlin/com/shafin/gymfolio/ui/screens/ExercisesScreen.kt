@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,8 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +69,8 @@ import com.shafin.gymfolio.domain.ExerciseSearch
 import com.shafin.gymfolio.domain.MuscleMapExerciseInput
 import com.shafin.gymfolio.domain.MuscleMapMapping
 import com.shafin.gymfolio.domain.MuscleSlugBreakdown
+import com.shafin.gymfolio.ui.components.ClearFocusOnImeHide
+import com.shafin.gymfolio.ui.components.ClearFocusOnScroll
 import com.shafin.gymfolio.ui.components.ExerciseIllustration
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.components.MuscleMapView
@@ -94,6 +100,11 @@ fun ExercisesScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = GymFolioThemeDefaults.palette
+    val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+
+    ClearFocusOnImeHide()
+    ClearFocusOnScroll(listState)
 
     var searchQuery by remember { mutableStateOf("") }
     var eqFilter by remember { mutableStateOf("All") }
@@ -120,6 +131,7 @@ fun ExercisesScreen(
     val shown = filtered.take(pageLimit)
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(palette.background),
@@ -155,6 +167,8 @@ fun ExercisesScreen(
                             onValueChange = { searchQuery = it; pageLimit = 40 },
                             singleLine = true,
                             cursorBrush = SolidColor(palette.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                             textStyle = TextStyle(color = palette.label, fontSize = 14.sp),
                             modifier = Modifier.fillMaxWidth(),
                         )

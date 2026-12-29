@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,18 +27,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,10 +51,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,18 +67,23 @@ import com.shafin.gymfolio.data.assets.AssetCatalogLoader
 import com.shafin.gymfolio.data.db.ExerciseEntity
 import com.shafin.gymfolio.domain.CatalogLookup
 import com.shafin.gymfolio.domain.ExerciseSearch
+import com.shafin.gymfolio.domain.ExerciseSemantics
 import com.shafin.gymfolio.domain.ParsedExercise
 import com.shafin.gymfolio.domain.ParsedSet
 import com.shafin.gymfolio.domain.WorkoutImporters
+import com.shafin.gymfolio.ui.components.ClearFocusOnImeHide
+import com.shafin.gymfolio.ui.components.ClearFocusOnScroll
 import com.shafin.gymfolio.ui.components.ExerciseIllustration
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
-import kotlinx.serialization.json.Json
+import java.util.UUID
+import kotlin.math.roundToInt
 
 private data class BuilderSetRow(
     val reps: String,
     val weightKg: String,
+    val rowId: String = UUID.randomUUID().toString(),
 )
 
 private data class BuilderExerciseRow(
@@ -99,6 +111,7 @@ fun WorkoutBuilderScreen(
     recentExerciseIds: List<String>,
     assetCatalog: AssetCatalogLoader,
     artIsDark: Boolean,
+    parsedMusclesById: Map<String, Pair<List<String>, List<String>>> = emptyMap(),
     onOpenExerciseDemo: (ExerciseEntity) -> Unit,
     onBack: () -> Unit,
     onSave: (dayName: String, exercises: List<ParsedExercise>) -> Unit,
@@ -106,7 +119,12 @@ fun WorkoutBuilderScreen(
 ) {
     val palette = GymFolioThemeDefaults.palette
     val clipboard = LocalClipboardManager.current
-    val json = remember { Json { ignoreUnknownKeys = true } }
+    val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+    val applyAllWeight = remember { mutableStateMapOf<Int, String>() }
+
+    ClearFocusOnImeHide()
+    ClearFocusOnScroll(listState)
 
     val exerciseMap = remember(exercises) { exercises.associateBy { it.id } }
     val catalogLookup = remember(exercises) { exercises.map { CatalogLookup(it.id, it.name) } }
@@ -142,11 +160,17 @@ fun WorkoutBuilderScreen(
         }
     }
 
-    val filteredExercises = remember(exercises, searchQuery) {
+    val filteredExercises = remember(exercises, parsedMusclesById, searchQuery) {
         if (searchQuery.isBlank()) exercises else exercises.filter { ex ->
-            val primary = runCatching { json.decodeFromString<List<String>>(ex.primaryMusclesJson) }.getOrDefault(emptyList())
-            val secondary = runCatching { json.decodeFromString<List<String>>(ex.secondaryMusclesJson) }.getOrDefault(emptyList())
-            ExerciseSearch.matches(searchQuery, ex.name, ex.equipment, ex.muscleGroup, primary, secondary)
+            val muscles = parsedMusclesById[ex.id]
+            ExerciseSearch.matches(
+                searchQuery,
+                ex.name,
+                ex.equipment,
+                ex.muscleGroup,
+                muscles?.first.orEmpty(),
+                muscles?.second.orEmpty(),
+            )
         }
     }
     val shownExercises = filteredExercises.take(visibleCount)
@@ -206,6 +230,7 @@ fun WorkoutBuilderScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
@@ -389,70 +414,62 @@ fun WorkoutBuilderScreen(
                         }
                     }
 
+                    val assisted = ExerciseSemantics.isAssisted(row.exerciseId, row.displayName)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Set", color = palette.labelTertiary, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(30.dp))
+                        Text("Set", color = palette.labelTertiary, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(26.dp))
                         Text("Reps", color = palette.labelTertiary, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                        Text("Weight (kg, opt.)", color = palette.labelTertiary, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(30.dp))
+                        Text(
+                            text = if (assisted) "Assist (kg)" else "Weight (kg, opt.)",
+                            color = if (assisted) palette.accentInk else palette.labelTertiary,
+                            fontSize = 11.sp,
+                            fontWeight = if (assisted) FontWeight.SemiBold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1.12f),
+                        )
+                        Spacer(Modifier.width(28.dp))
                     }
 
                     row.sets.forEachIndexed { si, s ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "S${si + 1}",
-                                color = palette.labelSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                style = TextStyle(fontFeatureSettings = "tnum"),
-                                modifier = Modifier.width(30.dp),
-                            )
-                            CompactNumberBox(
-                                value = s.reps,
-                                placeholder = "10",
-                                modifier = Modifier.weight(1f),
-                                onValueChange = { nv ->
-                                    val updated = row.sets.toMutableList()
-                                    updated[si] = s.copy(reps = nv.filter(Char::isDigit).take(3))
-                                    items[ei] = row.copy(sets = updated)
-                                },
-                            )
-                            CompactNumberBox(
-                                value = s.weightKg,
-                                placeholder = "Optional",
-                                modifier = Modifier.weight(1f),
-                                onValueChange = { nv ->
-                                    val updated = row.sets.toMutableList()
-                                    updated[si] = s.copy(weightKg = nv.take(6))
-                                    items[ei] = row.copy(sets = updated)
-                                },
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = row.sets.size > 1) {
-                                        val updated = row.sets.toMutableList()
-                                        updated.removeAt(si)
-                                        items[ei] = row.copy(sets = updated)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = GymFolioIcons.Minus,
-                                    contentDescription = "Remove set",
-                                    tint = if (row.sets.size > 1) palette.labelSecondary else palette.labelTertiary.copy(alpha = 0.35f),
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
+                        val pendingCopy = if (si == 0) applyAllWeight[ei] else null
+                        BuilderSetRowItem(
+                            rowKey = s.rowId,
+                            setIndex = si,
+                            set = s,
+                            isAssisted = assisted,
+                            pendingApplyWeight = pendingCopy,
+                            canRemove = row.sets.size > 1,
+                            onChangeReps = { cleaned ->
+                                val updated = row.sets.toMutableList()
+                                updated[si] = s.copy(reps = cleaned)
+                                items[ei] = row.copy(sets = updated)
+                            },
+                            onChangeWeight = { cleaned ->
+                                val updated = row.sets.toMutableList()
+                                updated[si] = s.copy(weightKg = cleaned)
+                                items[ei] = row.copy(sets = updated)
+                                if (si == 0 && row.sets.withIndex().any { (idx, item) -> idx > 0 && item.weightKg != cleaned }) {
+                                    applyAllWeight[ei] = cleaned
+                                } else if (si > 0) {
+                                    applyAllWeight.remove(ei)
+                                }
+                            },
+                            onApplyAll = { targetW ->
+                                applyAllWeight.remove(ei)
+                                items[ei] = row.copy(sets = row.sets.map { it.copy(weightKg = targetW) })
+                            },
+                            onDismissApply = {
+                                applyAllWeight.remove(ei)
+                            },
+                            onRemove = {
+                                focusManager.clearFocus()
+                                val updated = row.sets.toMutableList()
+                                updated.removeAt(si)
+                                items[ei] = row.copy(sets = updated)
+                            },
+                        )
                     }
 
                     Text(
@@ -536,7 +553,7 @@ fun WorkoutBuilderScreen(
                                 modifier = Modifier
                                     .width(84.dp)
                                     .height(44.dp),
-                                onValueChange = { defaultWeightInput = it.take(6) },
+                                onValueChange = { defaultWeightInput = ExerciseSemantics.sanitizeDecimalInput(it) },
                             )
                         }
 
@@ -642,6 +659,7 @@ fun WorkoutBuilderScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .background(palette.accent)
                         .clickable {
+                            focusManager.clearFocus()
                             val trimmed = dayName.trim()
                             if (trimmed.isEmpty()) {
                                 onShowMessage("Enter a workout name")
@@ -654,9 +672,10 @@ fun WorkoutBuilderScreen(
                                     note = row.note,
                                     isNewCustom = row.isNewCustom,
                                     sets = row.sets.map { s ->
+                                        val cleanW = ExerciseSemantics.sanitizeDecimalInput(s.weightKg)
                                         ParsedSet(
                                             reps = (s.reps.toIntOrNull() ?: 10).coerceAtLeast(1),
-                                            weightKg = s.weightKg.trim().toDoubleOrNull()?.takeIf { it >= 0.0 },
+                                            weightKg = cleanW.toDoubleOrNull()?.takeIf { it >= 0.0 },
                                         )
                                     },
                                 )
@@ -673,6 +692,261 @@ fun WorkoutBuilderScreen(
 }
 
 @Composable
+private fun BuilderSetRowItem(
+    rowKey: String,
+    setIndex: Int,
+    set: BuilderSetRow,
+    isAssisted: Boolean,
+    pendingApplyWeight: String?,
+    canRemove: Boolean,
+    onChangeReps: (String) -> Unit,
+    onChangeWeight: (String) -> Unit,
+    onApplyAll: (String) -> Unit,
+    onDismissApply: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val palette = GymFolioThemeDefaults.palette
+    val focusManager = LocalFocusManager.current
+    var repsText by remember(rowKey) { mutableStateOf(set.reps) }
+    var weightText by remember(rowKey) { mutableStateOf(set.weightKg) }
+
+    LaunchedEffect(set.reps) {
+        if (repsText != set.reps) repsText = set.reps
+    }
+    LaunchedEffect(set.weightKg) {
+        val cur = weightText.toDoubleOrNull()
+        val ext = set.weightKg.toDoubleOrNull()
+        if (weightText != set.weightKg && !(cur != null && cur == ext && weightText.endsWith('.'))) {
+            weightText = set.weightKg
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "S${setIndex + 1}",
+                color = palette.labelSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                modifier = Modifier.width(26.dp),
+            )
+            // Reps stepper box
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.surfaceHigh)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(26.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            focusManager.clearFocus()
+                            val next = ((repsText.toIntOrNull() ?: 1) - 1).coerceAtLeast(1).toString()
+                            repsText = next
+                            onChangeReps(next)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("−", color = palette.labelSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                BasicTextField(
+                    value = repsText,
+                    onValueChange = { raw ->
+                        val cleaned = raw.filter(Char::isDigit).take(3)
+                        repsText = cleaned
+                        onChangeReps(cleaned)
+                    },
+                    singleLine = true,
+                    cursorBrush = SolidColor(palette.accent),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    textStyle = TextStyle(
+                        color = palette.label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .width(26.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            focusManager.clearFocus()
+                            val next = ((repsText.toIntOrNull() ?: 0) + 1).coerceAtMost(999).toString()
+                            repsText = next
+                            onChangeReps(next)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("+", color = palette.labelSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            // Weight / Assist stepper box
+            Row(
+                modifier = Modifier
+                    .weight(1.12f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.surfaceHigh)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(26.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            focusManager.clearFocus()
+                            val cur = weightText.toDoubleOrNull() ?: 0.0
+                            val nextVal = ((cur - 2.5).coerceAtLeast(0.0) * 10.0).roundToInt() / 10.0
+                            val nextStr = when {
+                                nextVal == 0.0 && !isAssisted -> ""
+                                nextVal % 1.0 == 0.0 -> nextVal.toInt().toString()
+                                else -> nextVal.toString()
+                            }
+                            weightText = nextStr
+                            onChangeWeight(nextStr)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("−", color = palette.labelSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (weightText.isEmpty()) {
+                        Text(if (isAssisted) "0 = BW" else "Opt.", color = palette.labelTertiary, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    }
+                    BasicTextField(
+                        value = weightText,
+                        onValueChange = { raw ->
+                            val cleaned = ExerciseSemantics.sanitizeDecimalInput(raw)
+                            weightText = cleaned
+                            onChangeWeight(cleaned)
+                        },
+                        singleLine = true,
+                        cursorBrush = SolidColor(palette.accent),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                        textStyle = TextStyle(
+                            color = palette.label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(26.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            focusManager.clearFocus()
+                            val cur = weightText.toDoubleOrNull() ?: 0.0
+                            val nextVal = ((cur + 2.5) * 10.0).roundToInt() / 10.0
+                            val nextStr = if (nextVal % 1.0 == 0.0) nextVal.toInt().toString() else nextVal.toString()
+                            weightText = nextStr
+                            onChangeWeight(nextStr)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("+", color = palette.labelSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = canRemove, onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = GymFolioIcons.Minus,
+                    contentDescription = "Remove set",
+                    tint = if (canRemove) palette.labelSecondary else palette.labelTertiary.copy(alpha = 0.35f),
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+
+        if (pendingApplyWeight != null) {
+            val wLabel = when {
+                pendingApplyWeight.isBlank() -> if (isAssisted) "0 kg" else "BW"
+                else -> "$pendingApplyWeight kg"
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.accentSoft)
+                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Apply $wLabel to all sets?",
+                    color = palette.accentInk,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.accent)
+                            .clickable {
+                                focusManager.clearFocus()
+                                onApplyAll(pendingApplyWeight)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("Apply", color = palette.onAccent, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(palette.surfaceHigh)
+                            .clickable {
+                                focusManager.clearFocus()
+                                onDismissApply()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(GymFolioIcons.Close, contentDescription = "Dismiss", tint = palette.labelSecondary, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CompactNumberBox(
     value: String,
     placeholder: String,
@@ -680,6 +954,7 @@ private fun CompactNumberBox(
     onValueChange: (String) -> Unit,
 ) {
     val palette = GymFolioThemeDefaults.palette
+    val focusManager = LocalFocusManager.current
     Box(
         modifier = modifier
             .height(38.dp)
@@ -696,7 +971,8 @@ private fun CompactNumberBox(
             onValueChange = onValueChange,
             singleLine = true,
             cursorBrush = SolidColor(palette.accent),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             textStyle = TextStyle(
                 color = palette.label,
                 fontSize = 13.sp,

@@ -36,6 +36,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +68,7 @@ import com.shafin.gymfolio.data.prefs.ArtTheme
 import com.shafin.gymfolio.data.prefs.BodyFigure
 import com.shafin.gymfolio.data.prefs.HeatmapPalette
 import com.shafin.gymfolio.domain.ActiveWorkoutLogic
+import com.shafin.gymfolio.domain.ActiveWorkoutPayload
 import com.shafin.gymfolio.domain.CatalogLookup
 import com.shafin.gymfolio.domain.CompletedWorkoutSummary
 import com.shafin.gymfolio.domain.DataPortability
@@ -79,12 +84,12 @@ import com.shafin.gymfolio.ui.components.MainTab
 import com.shafin.gymfolio.ui.components.MuscleBreakdownSheet
 import com.shafin.gymfolio.ui.screens.ActiveWorkoutScreen
 import com.shafin.gymfolio.ui.screens.BodyLogScreen
-import com.shafin.gymfolio.ui.screens.ConfirmEndWorkoutSheet
+import com.shafin.gymfolio.ui.screens.CardioLogScreen
 import com.shafin.gymfolio.ui.screens.CustomExerciseSheet
 import com.shafin.gymfolio.ui.screens.ExerciseDemoScreen
 import com.shafin.gymfolio.ui.screens.ExercisesScreen
+import com.shafin.gymfolio.ui.screens.FinishWorkoutSheet
 import com.shafin.gymfolio.ui.screens.HomeScreen
-import com.shafin.gymfolio.ui.screens.LogActivitySheet
 import com.shafin.gymfolio.ui.screens.NewRoutineScreen
 import com.shafin.gymfolio.ui.screens.OnboardingScreen
 import com.shafin.gymfolio.ui.screens.PlansScreen
@@ -96,6 +101,7 @@ import com.shafin.gymfolio.ui.screens.WorkoutDetailScreen
 import com.shafin.gymfolio.ui.theme.GymFolioMotion
 import com.shafin.gymfolio.ui.theme.GymFolioThemeDefaults
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,8 +112,9 @@ import java.util.Locale
 private sealed interface FullscreenOverlay {
     data object Settings : FullscreenOverlay
     data object NewRoutine : FullscreenOverlay
-    data object ActiveWorkout : FullscreenOverlay
+    data class ActiveWorkout(val openPickerInitially: Boolean = false) : FullscreenOverlay
     data object BodyLog : FullscreenOverlay
+    data object CardioLog : FullscreenOverlay
     data class WorkoutDetail(val routineId: String, val dayId: String) : FullscreenOverlay
     data class ExerciseDemo(val exercise: ExerciseEntity) : FullscreenOverlay
     data class WorkoutBuilder(
@@ -128,6 +135,11 @@ private data class MuscleSheetState(
     val breakdown: Map<String, MuscleSlugBreakdown>,
 )
 
+private data class HistoryLookupCache(
+    val latestByExercise: Map<String, Pair<Double, List<Pair<Int, Double?>>>> = emptyMap(),
+    val bestAssistByExercise: Map<String, Double> = emptyMap(),
+)
+
 @Composable
 fun GymFolioApp(
     app: GymFolioApplication,
@@ -136,22 +148,86 @@ fun GymFolioApp(
     val palette = GymFolioThemeDefaults.palette
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current
     val reducedMotion = remember(context) { GymFolioMotion.isReducedMotion(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val routines by app.repository.observeRoutinesWithDays().collectAsState(initial = emptyList())
     val exercises by app.repository.observeExercises().collectAsState(initial = emptyList())
-    val history by app.repository.observeHistory().collectAsState(initial = emptyList())
     val fullHistory by app.repository.observeFullHistory().collectAsState(initial = emptyList())
+    val history = remember(fullHistory) { fullHistory.map { it.log } }
     val bodyLogs by app.repository.observeBodyMeasurements().collectAsState(initial = emptyList())
     val recentIds by app.repository.observeRecentExerciseIds().collectAsState(initial = emptyList())
     val activeDraftEntity by app.repository.observeActiveDraft().collectAsState(initial = null)
     val json = remember { kotlinx.serialization.json.Json { ignoreUnknownKeys = true } }
 
-    val activePayload = remember(activeDraftEntity?.payloadJson) {
-        activeDraftEntity?.payloadJson?.let(ActiveWorkoutLogic::decodePayload)
+    // Buffered active workout state so typing triggers 0ms UI updates & debounced disk writes
+    var localActivePayload by remember { mutableStateOf<ActiveWorkoutPayload?>(null) }
+    var localRestEndAtMs by remember { mutableStateOf<Long?>(null) }
+    var hasPendingDraftWrite by remember { mutableStateOf(false) }
+    var draftSaveJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(activeDraftEntity) {
+        val draft = activeDraftEntity
+        if (draft == null) {
+            draftSaveJob?.cancel()
+            draftSaveJob = null
+            hasPendingDraftWrite = false
+            localActivePayload = null
+            localRestEndAtMs = null
+        } else if (!hasPendingDraftWrite) {
+            localActivePayload = withContext(Dispatchers.Default) {
+                ActiveWorkoutLogic.decodePayload(draft.payloadJson)
+            }
+            localRestEndAtMs = draft.restEndAtMs
+        }
     }
+
+    fun updateActiveDraft(
+        updated: ActiveWorkoutPayload,
+        nextRestEndAtMs: Long?,
+        immediate: Boolean,
+    ) {
+        val startedAt = activeDraftEntity?.startedAtMs ?: return
+        localActivePayload = updated
+        localRestEndAtMs = nextRestEndAtMs
+        hasPendingDraftWrite = true
+        draftSaveJob?.cancel()
+        draftSaveJob = scope.launch {
+            if (!immediate) delay(250L)
+            app.repository.saveActiveDraft(updated, startedAt, nextRestEndAtMs)
+            if (localActivePayload === updated) {
+                hasPendingDraftWrite = false
+            }
+        }
+    }
+
+    fun flushPendingDraft() {
+        val startedAt = activeDraftEntity?.startedAtMs ?: return
+        val pendingPayload = localActivePayload ?: return
+        if (!hasPendingDraftWrite) return
+        val pendingRest = localRestEndAtMs
+        draftSaveJob?.cancel()
+        draftSaveJob = scope.launch {
+            app.repository.saveActiveDraft(pendingPayload, startedAt, pendingRest)
+            if (localActivePayload === pendingPayload) {
+                hasPendingDraftWrite = false
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                flushPendingDraft()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val activePayload = localActivePayload
 
     val exercisesById = remember(exercises) { exercises.associateBy { it.id } }
     val exerciseNames = remember(exercises) { exercises.associate { it.id to it.name } }
@@ -175,9 +251,9 @@ fun GymFolioApp(
     var overlayStack by remember { mutableStateOf<List<FullscreenOverlay>>(emptyList()) }
     val currentOverlay = overlayStack.lastOrNull()
     var showQuickPicker by remember { mutableStateOf(false) }
+    var showQuickLogSheet by remember { mutableStateOf(false) }
     var showEndSheet by remember { mutableStateOf(false) }
     var showCustomExerciseSheet by remember { mutableStateOf(false) }
-    var showLogActivitySheet by remember { mutableStateOf(false) }
     var fsMapState by remember { mutableStateOf<FsMapState?>(null) }
     var muscleSheetState by remember { mutableStateOf<MuscleSheetState?>(null) }
     var bodyPaths by remember { mutableStateOf<BodyFigurePaths?>(null) }
@@ -204,44 +280,65 @@ fun GymFolioApp(
     }
     val isRedHeat = prefs.heatmapPalette == HeatmapPalette.RED_HEAT
 
-    val weeklyBreakdown = remember(fullHistory, exercisesById, parsedMusclesById) {
-        val cutoff = LocalDate.now().minusDays(6).toString()
-        val inputs = fullHistory
-            .filter { it.log.kind != "activity" && it.log.dateIso >= cutoff }
-            .flatMap { h ->
-                h.exercises.map { ex ->
-                    val meta = exercisesById[ex.entity.exerciseId]
-                    val muscles = parsedMusclesById[ex.entity.exerciseId]
-                    MuscleMapExerciseInput(
-                        meta?.name ?: ex.entity.exerciseId,
-                        ex.sets.size,
-                        muscles?.first.orEmpty(),
-                        muscles?.second.orEmpty(),
-                    )
+    val weeklyBreakdown by produceState(
+        initialValue = emptyMap<String, MuscleSlugBreakdown>(),
+        key1 = fullHistory,
+        key2 = exercisesById,
+        key3 = parsedMusclesById,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val cutoff = LocalDate.now().minusDays(6).toString()
+            val inputs = fullHistory
+                .filter { it.log.kind != "activity" && it.log.dateIso >= cutoff }
+                .flatMap { h ->
+                    h.exercises.map { ex ->
+                        val meta = exercisesById[ex.entity.exerciseId]
+                        val muscles = parsedMusclesById[ex.entity.exerciseId]
+                        MuscleMapExerciseInput(
+                            meta?.name ?: ex.entity.exerciseId,
+                            ex.sets.size,
+                            muscles?.first.orEmpty(),
+                            muscles?.second.orEmpty(),
+                        )
+                    }
                 }
-            }
-        MuscleMapMapping.computeBreakdown(inputs)
+            MuscleMapMapping.computeBreakdown(inputs)
+        }
     }
 
-    val lastHistoryByExercise = remember(fullHistory) {
-        val latestSets = mutableMapOf<String, List<Pair<Int, Double?>>>()
-        val bestKg = mutableMapOf<String, Double>()
-        for (h in fullHistory) {
-            if (h.log.kind == "activity") continue
-            for (ex in h.exercises) {
-                val id = ex.entity.exerciseId
-                val pairs = ex.sets.map { it.reps to it.weightKg }
-                if (id !in latestSets && pairs.isNotEmpty()) {
-                    latestSets[id] = pairs
+    val historyCache by produceState(
+        initialValue = HistoryLookupCache(),
+        key1 = fullHistory,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            val latestSets = mutableMapOf<String, List<Pair<Int, Double?>>>()
+            val bestKg = mutableMapOf<String, Double>()
+            val bestAssist = mutableMapOf<String, Double>()
+            for (h in fullHistory) {
+                if (h.log.kind == "activity") continue
+                for (ex in h.exercises) {
+                    val id = ex.entity.exerciseId
+                    val pairs = ex.sets.map { it.reps to it.weightKg }
+                    if (id !in latestSets && pairs.isNotEmpty()) {
+                        latestSets[id] = pairs
+                    }
+                    val maxW = ex.sets.mapNotNull { it.weightKg }.maxOrNull()
+                    if (maxW != null && maxW > (bestKg[id] ?: 0.0)) bestKg[id] = maxW
+                    val minAssist = ex.sets.mapNotNull { it.weightKg }.filter { it >= 0.0 }.minOrNull()
+                    if (minAssist != null) {
+                        val prev = bestAssist[id]
+                        if (prev == null || minAssist < prev) bestAssist[id] = minAssist
+                    }
                 }
-                val maxW = ex.sets.mapNotNull { it.weightKg }.maxOrNull() ?: 0.0
-                if (maxW > (bestKg[id] ?: 0.0)) bestKg[id] = maxW
             }
-        }
-        (latestSets.keys + bestKg.keys).associateWith { id ->
-            (bestKg[id] ?: 0.0) to (latestSets[id] ?: emptyList())
+            val latestByEx = (latestSets.keys + bestKg.keys).associateWith { id ->
+                (bestKg[id] ?: 0.0) to (latestSets[id] ?: emptyList())
+            }
+            HistoryLookupCache(latestByExercise = latestByEx, bestAssistByExercise = bestAssist)
         }
     }
+    val lastHistoryByExercise = historyCache.latestByExercise
+    val lastBestAssistByExercise = historyCache.bestAssistByExercise
 
     LaunchedEffect(prefs.bodyFigure) {
         bodyPaths = app.assetCatalog.loadBodyFigurePaths(isFemale = prefs.bodyFigure == BodyFigure.FEMALE)
@@ -270,8 +367,8 @@ fun GymFolioApp(
 
     // Close ActiveWorkout overlay automatically if draft was cleared
     LaunchedEffect(activeDraftEntity) {
-        if (activeDraftEntity == null && overlayStack.any { it == FullscreenOverlay.ActiveWorkout }) {
-            overlayStack = overlayStack.filterNot { it == FullscreenOverlay.ActiveWorkout }
+        if (activeDraftEntity == null && overlayStack.any { it is FullscreenOverlay.ActiveWorkout }) {
+            overlayStack = overlayStack.filterNot { it is FullscreenOverlay.ActiveWorkout }
         }
     }
 
@@ -336,9 +433,19 @@ fun GymFolioApp(
     fun startWorkout(routine: RoutineWithDays, day: WorkoutDayWithExercises) {
         scope.launch {
             celebration = null
-            app.repository.startWorkoutDraft(routine, day, exercisesById)
+            app.repository.startWorkoutDraft(routine, day, exercisesById, bodyLogs.lastOrNull()?.weightKg)
             showQuickPicker = false
-            replaceOverlays(FullscreenOverlay.ActiveWorkout)
+            replaceOverlays(FullscreenOverlay.ActiveWorkout(openPickerInitially = false))
+        }
+    }
+
+    fun startSingleWorkout() {
+        scope.launch {
+            celebration = null
+            app.repository.startSingleWorkoutDraft(bodyWeightKg = bodyLogs.lastOrNull()?.weightKg)
+            showQuickPicker = false
+            showQuickLogSheet = false
+            replaceOverlays(FullscreenOverlay.ActiveWorkout(openPickerInitially = true))
         }
     }
 
@@ -395,7 +502,7 @@ fun GymFolioApp(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                val showLiveChip = activeDraftEntity != null && currentOverlay != FullscreenOverlay.ActiveWorkout
+                val showLiveChip = activeDraftEntity != null && currentOverlay !is FullscreenOverlay.ActiveWorkout
                 val topBarBg by animateColorAsState(
                     targetValue = if (currentTab == MainTab.HOME) palette.background else palette.barBackground,
                     animationSpec = tween(if (reducedMotion) 0 else GymFolioMotion.MICRO_COLOR_MS),
@@ -483,7 +590,7 @@ fun GymFolioApp(
                     ) {
                         if (showLiveChip) {
                             activeDraftEntity?.startedAtMs?.let { startedAt ->
-                                LiveStopwatchChip(startedAt) { pushOverlay(FullscreenOverlay.ActiveWorkout) }
+                                LiveStopwatchChip(startedAt) { pushOverlay(FullscreenOverlay.ActiveWorkout(openPickerInitially = false)) }
                             }
                         }
                         Box(
@@ -510,8 +617,8 @@ fun GymFolioApp(
                     onSelectTab = { currentTab = it },
                     startedAtMs = activeDraftEntity?.startedAtMs,
                     onStartClick = ::handleCenterStartClick,
-                    onStartLongClick = { if (routines.any { it.days.isNotEmpty() }) showQuickPicker = true },
-                    onResumeClick = { pushOverlay(FullscreenOverlay.ActiveWorkout) },
+                    onStartLongClick = { if (routines.any { it.days.isNotEmpty() }) showQuickPicker = true else startSingleWorkout() },
+                    onResumeClick = { pushOverlay(FullscreenOverlay.ActiveWorkout(openPickerInitially = false)) },
                     onEndClick = { showEndSheet = true },
                 )
             },
@@ -549,6 +656,7 @@ fun GymFolioApp(
                         onOpenStatsMuscles = { statsInitialPage = 1; currentTab = MainTab.STATS },
                         onOpenStatsBody = { statsInitialPage = 2; currentTab = MainTab.STATS },
                         onQuickBodyLog = { pushOverlay(FullscreenOverlay.BodyLog) },
+                        onOpenQuickLog = { showQuickLogSheet = true },
                     )
                     MainTab.PLANS -> PlansScreen(
                         routines = routines,
@@ -603,10 +711,11 @@ fun GymFolioApp(
                         bodyLogs = bodyLogs,
                         bodyPaths = bodyPaths,
                         isRedHeat = isRedHeat,
+                        parsedMusclesById = parsedMusclesById,
                         onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
                         onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
                         onOpenBodyLog = { pushOverlay(FullscreenOverlay.BodyLog) },
-                        onOpenLogActivity = { showLogActivitySheet = true },
+                        onOpenLogActivity = { pushOverlay(FullscreenOverlay.CardioLog) },
                         onDeleteHistoryEntry = { id ->
                             scope.launch {
                                 app.repository.deleteHistoryEntry(id)
@@ -715,7 +824,7 @@ fun GymFolioApp(
                         )
                     }
                 }
-                FullscreenOverlay.ActiveWorkout -> {
+                is FullscreenOverlay.ActiveWorkout -> {
                     val draft = activeDraftEntity
                     val payload = activePayload
                     if (draft != null && payload != null) {
@@ -723,7 +832,7 @@ fun GymFolioApp(
                             ActiveWorkoutScreen(
                                 payload = payload,
                                 startedAtMs = draft.startedAtMs,
-                                restEndAtMs = draft.restEndAtMs,
+                                restEndAtMs = localRestEndAtMs,
                                 exercises = exercises,
                                 exercisesById = exercisesById,
                                 parsedMusclesById = parsedMusclesById,
@@ -732,49 +841,50 @@ fun GymFolioApp(
                                 setBoxSize = prefs.setBoxSize,
                                 restDefaultSec = prefs.restDefaultSec,
                                 lastHistoryByExercise = lastHistoryByExercise,
+                                lastBestAssistByExercise = lastBestAssistByExercise,
+                                openPickerInitially = current.openPickerInitially,
                                 bodyPaths = bodyPaths,
                                 isRedHeat = isRedHeat,
                                 onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
                                 onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
                                 onOpenExerciseDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
-                                onMinimize = ::popOverlay,
+                                onMinimize = {
+                                    flushPendingDraft()
+                                    popOverlay()
+                                },
                                 onUpdatePayload = { updated, startRest ->
-                                    scope.launch {
-                                        val nextRestEnd = if (startRest && prefs.restTimerEnabled) {
-                                            System.currentTimeMillis() + prefs.restDefaultSec * 1000L
-                                        } else {
-                                            draft.restEndAtMs
-                                        }
-                                        app.repository.saveActiveDraft(updated, draft.startedAtMs, nextRestEnd)
+                                    val nextRestEnd = if (startRest && prefs.restTimerEnabled) {
+                                        System.currentTimeMillis() + prefs.restDefaultSec * 1000L
+                                    } else {
+                                        localRestEndAtMs
                                     }
+                                    updateActiveDraft(updated, nextRestEnd, immediate = startRest)
+                                },
+                                onCommitImmediate = { updated ->
+                                    updateActiveDraft(updated, localRestEndAtMs, immediate = true)
                                 },
                                 onStartManualRest = { sec ->
-                                    scope.launch {
-                                        if (sec != prefs.restDefaultSec) {
-                                            app.preferences.setRestDefaultSec(sec)
-                                        }
-                                        app.repository.saveActiveDraft(
-                                            payload,
-                                            draft.startedAtMs,
-                                            System.currentTimeMillis() + sec * 1000L,
-                                        )
+                                    if (sec != prefs.restDefaultSec) {
+                                        scope.launch { app.preferences.setRestDefaultSec(sec) }
                                     }
+                                    updateActiveDraft(
+                                        payload,
+                                        System.currentTimeMillis() + sec * 1000L,
+                                        immediate = true,
+                                    )
                                 },
                                 onAdjustRest = { deltaSec ->
-                                    scope.launch {
-                                        val currentEnd = draft.restEndAtMs ?: return@launch
-                                        val adjusted = (currentEnd + deltaSec * 1000L).coerceAtLeast(System.currentTimeMillis())
-                                        app.repository.saveActiveDraft(
-                                            payload,
-                                            draft.startedAtMs,
-                                            if (adjusted <= System.currentTimeMillis()) null else adjusted,
-                                        )
-                                    }
+                                    val currentEnd = localRestEndAtMs ?: return@ActiveWorkoutScreen
+                                    val now = System.currentTimeMillis()
+                                    val adjusted = (currentEnd + deltaSec * 1000L).coerceAtLeast(now)
+                                    updateActiveDraft(
+                                        payload,
+                                        if (adjusted <= now) null else adjusted,
+                                        immediate = true,
+                                    )
                                 },
                                 onSkipRest = {
-                                    scope.launch {
-                                        app.repository.saveActiveDraft(payload, draft.startedAtMs, null)
-                                    }
+                                    updateActiveDraft(payload, null, immediate = true)
                                 },
                                 onRemoveSetWithUndo = { ei, si ->
                                     val ex = payload.exercises.getOrNull(ei) ?: return@ActiveWorkoutScreen
@@ -786,16 +896,17 @@ fun GymFolioApp(
                                             else item
                                         },
                                     )
+                                    updateActiveDraft(withoutSet, localRestEndAtMs, immediate = true)
                                     scope.launch {
-                                        app.repository.saveActiveDraft(withoutSet, draft.startedAtMs, draft.restEndAtMs)
                                         val res = snackbarHostState.showSnackbar(
                                             message = "Set removed",
                                             actionLabel = "Undo",
                                             duration = SnackbarDuration.Short,
                                         )
                                         if (res == SnackbarResult.ActionPerformed) {
-                                            val restored = withoutSet.copy(
-                                                exercises = withoutSet.exercises.mapIndexed { idx, item ->
+                                            val currentBase = localActivePayload ?: withoutSet
+                                            val restored = currentBase.copy(
+                                                exercises = currentBase.exercises.mapIndexed { idx, item ->
                                                     if (idx == ei) {
                                                         val list = item.sets.toMutableList()
                                                         list.add(si.coerceIn(0, list.size), removed)
@@ -803,19 +914,31 @@ fun GymFolioApp(
                                                     } else item
                                                 },
                                             )
-                                            app.repository.saveActiveDraft(restored, draft.startedAtMs, draft.restEndAtMs)
+                                            updateActiveDraft(restored, localRestEndAtMs, immediate = true)
                                         }
                                     }
                                 },
-                                onCompleteConfirm = { updateTpl ->
+                                onCompleteConfirm = { updateTpl, completedOnly ->
+                                    val finalPayload = localActivePayload ?: payload
+                                    draftSaveJob?.cancel()
+                                    draftSaveJob = null
+                                    hasPendingDraftWrite = false
                                     scope.launch {
-                                        val summary = app.repository.completeActiveWorkout(payload, draft.startedAtMs, updateTpl)
+                                        val summary = app.repository.completeActiveWorkout(
+                                            payload = finalPayload,
+                                            startedAtMs = draft.startedAtMs,
+                                            updateTemplate = updateTpl,
+                                            completedSetsOnly = completedOnly,
+                                        )
                                         celebration = summary
                                         currentTab = MainTab.HOME
                                         replaceOverlays(null)
                                     }
                                 },
-                                onPromptEnd = { showEndSheet = true },
+                                onPromptEnd = {
+                                    flushPendingDraft()
+                                    showEndSheet = true
+                                },
                             )
                             SnackbarHost(
                                 hostState = snackbarHostState,
@@ -839,6 +962,28 @@ fun GymFolioApp(
                         }
                     },
                 )
+                FullscreenOverlay.CardioLog -> CardioLogScreen(
+                    defaultBodyWeightKg = bodyLogs.lastOrNull()?.weightKg,
+                    onBack = ::popOverlay,
+                    onSave = { title, category, dateIso, durMin, distKm, inclinePct, speedKmh, steps, caloriesKcal, notes ->
+                        scope.launch {
+                            app.repository.logActivity(
+                                title = title,
+                                category = category,
+                                dateIso = dateIso,
+                                durationMin = durMin,
+                                distanceKm = distKm,
+                                notes = notes,
+                                inclinePct = inclinePct,
+                                speedKmh = speedKmh,
+                                steps = steps,
+                                caloriesKcal = caloriesKcal,
+                            )
+                            popOverlay()
+                            showMessage("Saved \"$title\" (~${caloriesKcal ?: 0} kcal)")
+                        }
+                    },
+                )
                 is FullscreenOverlay.ExerciseDemo -> ExerciseDemoScreen(
                     exercise = current.exercise,
                     assetCatalog = app.assetCatalog,
@@ -856,6 +1001,7 @@ fun GymFolioApp(
                     recentExerciseIds = recentIds,
                     assetCatalog = app.assetCatalog,
                     artIsDark = artIsDark,
+                    parsedMusclesById = parsedMusclesById,
                     onOpenExerciseDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
                     onBack = ::popOverlay,
                     onSave = { dName, parsedExercises ->
@@ -900,15 +1046,13 @@ fun GymFolioApp(
         )
     }
 
-    if (showLogActivitySheet) {
-        LogActivitySheet(
-            onDismiss = { showLogActivitySheet = false },
-            onSave = { title, category, dateIso, durMin, distKm, notes ->
-                showLogActivitySheet = false
-                scope.launch {
-                    app.repository.logActivity(title, category, dateIso, durMin, distKm, notes)
-                    showMessage("Logged \"$title\"")
-                }
+    if (showQuickLogSheet) {
+        HomeQuickLogSheet(
+            onDismiss = { showQuickLogSheet = false },
+            onStartSingleWorkout = ::startSingleWorkout,
+            onOpenCardio = {
+                showQuickLogSheet = false
+                pushOverlay(FullscreenOverlay.CardioLog)
             },
         )
     }
@@ -930,6 +1074,7 @@ fun GymFolioApp(
         QuickStartPickerSheet(
             routines = routines,
             onDismiss = { showQuickPicker = false },
+            onStartSingleWorkout = ::startSingleWorkout,
             onPickDay = { r, d -> startWorkout(r, d) },
         )
     }
@@ -938,28 +1083,117 @@ fun GymFolioApp(
         val draft = activeDraftEntity!!
         val payload = activePayload
         val currentElapsedSec = ((System.currentTimeMillis() - draft.startedAtMs) / 1000L).coerceAtLeast(0L)
-        ConfirmEndWorkoutSheet(
-            dayName = payload.dayName,
+        FinishWorkoutSheet(
+            payload = payload,
             elapsedSec = currentElapsedSec,
             onDismiss = { showEndSheet = false },
+            onSave = { updateTpl, completedOnly ->
+                showEndSheet = false
+                val finalPayload = localActivePayload ?: payload
+                draftSaveJob?.cancel()
+                draftSaveJob = null
+                hasPendingDraftWrite = false
+                scope.launch {
+                    val summary = app.repository.completeActiveWorkout(
+                        payload = finalPayload,
+                        startedAtMs = draft.startedAtMs,
+                        updateTemplate = updateTpl,
+                        completedSetsOnly = completedOnly,
+                    )
+                    celebration = summary
+                    currentTab = MainTab.HOME
+                    replaceOverlays(null)
+                }
+            },
             onDiscard = {
                 showEndSheet = false
+                draftSaveJob?.cancel()
+                draftSaveJob = null
+                hasPendingDraftWrite = false
                 scope.launch {
                     app.repository.clearActiveDraft()
                     replaceOverlays(null)
                     showMessage("Workout discarded")
                 }
             },
-            onCompleteInstead = {
-                showEndSheet = false
-                scope.launch {
-                    val summary = app.repository.completeActiveWorkout(payload, draft.startedAtMs, false)
-                    celebration = summary
-                    currentTab = MainTab.HOME
-                    replaceOverlays(null)
-                }
-            },
         )
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeQuickLogSheet(
+    onDismiss: () -> Unit,
+    onStartSingleWorkout: () -> Unit,
+    onOpenCardio: () -> Unit,
+) {
+    val palette = GymFolioThemeDefaults.palette
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.cardSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Quick Log", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceHigh)
+                    .clickable(onClick = onStartSingleWorkout)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(GymFolioIcons.Dumbbell, contentDescription = null, tint = palette.accentInk, modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Single Workout (Freestyle)", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Ad-hoc session · doesn't shift plan rotation", color = palette.labelSecondary, fontSize = 11.5.sp)
+                }
+                Icon(GymFolioIcons.ChevronRight, contentDescription = null, tint = palette.labelTertiary, modifier = Modifier.size(18.dp))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceHigh)
+                    .clickable(onClick = onOpenCardio)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.cardSurface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(GymFolioIcons.Timer, contentDescription = null, tint = palette.cyan, modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Cardio / Treadmill", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Incline, speed, optional steps & burnt kcal", color = palette.labelSecondary, fontSize = 11.5.sp)
+                }
+                Icon(GymFolioIcons.ChevronRight, contentDescription = null, tint = palette.labelTertiary, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
 

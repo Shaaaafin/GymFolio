@@ -85,4 +85,31 @@ class ActiveWorkoutLogicTest {
         val swappedIds = samplePayload().copy(originalExerciseIds = listOf("incline_bench", "pullup"))
         assertTrue(ActiveWorkoutLogic.hasStructureChanged(swappedIds))
     }
+
+    @Test
+    fun detectsAssistedPrsAndComputesEffectiveVolume() {
+        val payload = ActiveWorkoutPayload(
+            routineId = "",
+            routineName = "Single Workout",
+            dayId = "single_1",
+            dayName = "Single Workout",
+            originalSetCounts = emptyList(),
+            bodyWeightKg = 74.5,
+            exercises = listOf(
+                ActiveExerciseState(
+                    exerciseId = "art_assisted-pull-up",
+                    displayName = "Assisted Pull-Up",
+                    prevBestAssistKg = 20.0,
+                    sets = listOf(
+                        ActiveSetState(reps = 8, weightKg = 15.0, done = true),
+                        ActiveSetState(reps = 6, weightKg = 0.0, done = true),
+                        ActiveSetState(reps = 8, weightKg = 20.0, done = false),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(listOf("Assisted Pull-Up: 0 kg assist (BW)"), ActiveWorkoutLogic.detectPrs(payload))
+        // Effective load for done sets only: (74.5 - 15)*8 + (74.5 - 0)*6 = 476 + 447 = 923
+        assertEquals(923.0, ActiveWorkoutLogic.totalVolumeKg(payload, onlyCompleted = true), 0.01)
+    }
 }

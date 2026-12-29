@@ -1,5 +1,8 @@
 package com.shafin.gymfolio.domain
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class MuscleContributor(
     val exerciseName: String,
     val role: String, // "Primary" | "Secondary"
@@ -7,6 +10,7 @@ data class MuscleContributor(
     val effectivePoints: Double,
 )
 
+@Immutable
 data class MuscleSlugBreakdown(
     val slug: String,
     val displayName: String,

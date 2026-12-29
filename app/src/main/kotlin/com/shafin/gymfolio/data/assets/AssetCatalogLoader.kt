@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.LruCache
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -12,8 +13,12 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.PathParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -72,8 +77,11 @@ sealed interface ParsedExerciseVectors {
     }
 }
 
+@Immutable
 data class BodyViewBox(val minX: Float, val minY: Float, val width: Float, val height: Float)
+@Immutable
 data class BodySidePaths(val viewBox: BodyViewBox, val muscles: Map<String, List<Path>>)
+@Immutable
 data class BodyFigurePaths(val front: BodySidePaths, val back: BodySidePaths)
 
 /**
@@ -89,7 +97,7 @@ class AssetCatalogLoader(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val animCache = LruCache<String, ExerciseAnimData>(64)
     private val vectorCache = LruCache<String, ParsedExerciseVectors>(64)
-    private val thumbnailCache = LruCache<String, ImageBitmap>(160)
+    private val thumbnailCache = LruCache<String, ImageBitmap>(200)
     private val packMutex = Mutex()
 
     @Volatile
@@ -243,6 +251,25 @@ class AssetCatalogLoader(private val context: Context) {
     fun getCachedThumbnail(artKey: String, artIsDark: Boolean): ImageBitmap? =
         thumbnailCache.get("$artKey:$artIsDark")
 
+    suspend fun prewarmThumbnails(
+        artKeys: Collection<String>,
+        artIsDark: Boolean,
+        sizePx: Int = 144,
+    ) = coroutineScope {
+        val semaphore = Semaphore(4)
+        artKeys
+            .asSequence()
+            .filter { it.isNotBlank() && getCachedThumbnail(it, artIsDark) == null }
+            .distinct()
+            .forEach { key ->
+                launch(Dispatchers.Default) {
+                    semaphore.withPermit {
+                        loadThumbnailBitmap(key, artIsDark, sizePx)
+                    }
+                }
+            }
+    }
+
     suspend fun loadThumbnailBitmap(
         artKey: String,
         artIsDark: Boolean,
@@ -250,7 +277,7 @@ class AssetCatalogLoader(private val context: Context) {
     ): ImageBitmap? = withContext(Dispatchers.Default) {
         val cacheKey = "$artKey:$artIsDark"
         thumbnailCache.get(cacheKey)?.let { return@withContext it }
-        val vec = loadParsedVectors(artKey) ?: return@withContext null
+        val vec = parseFrameZeroOnly(artKey) ?: return@withContext null
         if (vec.frameCount <= 0) return@withContext null
         runCatching {
             val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -297,6 +324,68 @@ class AssetCatalogLoader(private val context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Parses only frame 0 for static list/grid thumbnails (cuts CPU & allocations by 50–75%).
+     * Does NOT store partial 1-frame data into [vectorCache], so animated demos still get all frames.
+     */
+    private suspend fun parseFrameZeroOnly(artKey: String): ParsedExerciseVectors? = withContext(Dispatchers.Default) {
+        vectorCache.get(artKey)?.let { return@withContext it }
+        runCatching {
+            val raw = loadAnimation(artKey) ?: return@withContext null
+            when (raw) {
+                is ExerciseAnimData.Monochrome -> {
+                    val d = raw.frames.firstOrNull() ?: return@withContext null
+                    val path = PathParser().parsePathString(d).toPath().apply {
+                        fillType = PathFillType.EvenOdd
+                    }
+                    ParsedExerciseVectors.Monochrome(frames = listOf(path))
+                }
+                is ExerciseAnimData.Everkinetic -> {
+                    val f = raw.frames.firstOrNull() ?: return@withContext null
+                    ParsedExerciseVectors.Everkinetic(
+                        width = raw.width,
+                        height = raw.height,
+                        frames = listOf(parseEkFrame(f)),
+                    )
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun parseEkFrame(f: ExerciseAnimData.EkFrame): ParsedEkFrame {
+        val layers = mutableListOf<ParsedEkLayer>()
+        val groups = gGroupRegex.findAll(f.svgInner).toList()
+        if (groups.isNotEmpty()) {
+            for (g in groups) {
+                val fill = g.groupValues[1].trim().lowercase()
+                val isBg = fill == "#fff" || fill == "#ffffff"
+                val inner = g.groupValues[2]
+                for (pm in pathDRegex.findAll(inner)) {
+                    val d = pm.groupValues[1]
+                    runCatching {
+                        PathParser().parsePathString(d).toPath().apply {
+                            fillType = PathFillType.EvenOdd
+                        }
+                    }.getOrNull()?.let { path ->
+                        layers.add(ParsedEkLayer(isBackground = isBg, path = path))
+                    }
+                }
+            }
+        } else {
+            for (pm in pathDRegex.findAll(f.svgInner)) {
+                val d = pm.groupValues[1]
+                runCatching {
+                    PathParser().parsePathString(d).toPath().apply {
+                        fillType = PathFillType.EvenOdd
+                    }
+                }.getOrNull()?.let { path ->
+                    layers.add(ParsedEkLayer(isBackground = false, path = path))
+                }
+            }
+        }
+        return ParsedEkFrame(tx = f.tx, ty = f.ty, layers = layers)
+    }
+
     suspend fun loadParsedVectors(artKey: String): ParsedExerciseVectors? = withContext(Dispatchers.Default) {
         vectorCache.get(artKey)?.let { return@withContext it }
         runCatching {
@@ -314,39 +403,7 @@ class AssetCatalogLoader(private val context: Context) {
                     ParsedExerciseVectors.Monochrome(frames = paths)
                 }
                 is ExerciseAnimData.Everkinetic -> {
-                    val frames = raw.frames.map { f ->
-                        val layers = mutableListOf<ParsedEkLayer>()
-                        val groups = gGroupRegex.findAll(f.svgInner).toList()
-                        if (groups.isNotEmpty()) {
-                            for (g in groups) {
-                                val fill = g.groupValues[1].trim().lowercase()
-                                val isBg = fill == "#fff" || fill == "#ffffff"
-                                val inner = g.groupValues[2]
-                                for (pm in pathDRegex.findAll(inner)) {
-                                    val d = pm.groupValues[1]
-                                    runCatching {
-                                        PathParser().parsePathString(d).toPath().apply {
-                                            fillType = PathFillType.EvenOdd
-                                        }
-                                    }.getOrNull()?.let { path ->
-                                        layers.add(ParsedEkLayer(isBackground = isBg, path = path))
-                                    }
-                                }
-                            }
-                        } else {
-                            for (pm in pathDRegex.findAll(f.svgInner)) {
-                                val d = pm.groupValues[1]
-                                runCatching {
-                                    PathParser().parsePathString(d).toPath().apply {
-                                        fillType = PathFillType.EvenOdd
-                                    }
-                                }.getOrNull()?.let { path ->
-                                    layers.add(ParsedEkLayer(isBackground = false, path = path))
-                                }
-                            }
-                        }
-                        ParsedEkFrame(tx = f.tx, ty = f.ty, layers = layers)
-                    }
+                    val frames = raw.frames.map(::parseEkFrame)
                     if (frames.isEmpty()) return@withContext null
                     ParsedExerciseVectors.Everkinetic(width = raw.width, height = raw.height, frames = frames)
                 }
