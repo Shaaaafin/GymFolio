@@ -1,0 +1,1 @@
+Added GPL-3.0-or-later license, Fastlane store metadata, and disabled AGP encrypted dependency info block for F-Droid / IzzyOnDroid compatibility (v1.0.3).

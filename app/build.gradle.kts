@@ -22,8 +22,8 @@ android {
     applicationId = "com.shafin.gymfolio"
     minSdk = 26
     targetSdk = 35
-    versionCode = 3
-    versionName = "1.0.2"
+    versionCode = 4
+    versionName = "1.0.3"
   }
 
   signingConfigs {
@@ -68,6 +68,11 @@ android {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+  }
+
+  dependenciesInfo {
+    includeInApk = false
+    includeInBundle = false
   }
 }
 

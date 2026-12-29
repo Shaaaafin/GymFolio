@@ -1,0 +1,1 @@
+Restored interactive labeled anatomical body-measurement diagram across Body stats and measurement logging (v1.0.1).

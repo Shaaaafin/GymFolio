@@ -41,3 +41,12 @@ Requires JDK 21 and the Android SDK (API 35 / 36).
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 ```
+
+## License & Credits
+
+GymFolio source code is Copyright © 2026 Shafin, licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE).
+
+Third-party bundled artwork retains its respective licenses:
+
+- **Body diagram geometry (`MIT`)** — MuscleMap by Melih Colpan via openGym.
+- **Exercise illustrations (`CC BY-SA 4.0`)** — 473 aligned 2-frame monochrome vectors from Everkinetic and Workout Guide (Bryl Lim).

@@ -1,0 +1,11 @@
+GymFolio is a lightweight, 100% offline strength-training, cardio, and body-composition tracker built for speed, clarity, and privacy.
+
+Features:
+- 100% offline and private: zero internet permissions, no accounts, no ads, and no telemetry; all data stays on your device.
+- Flexible routines and plans: rotate freely through your own workout splits without forced weekday schedules.
+- Fast active workout logging: strictly metric (kg and cm), reps-first set boxes with configurable density (Slim, Medium, Tall), pinned rest countdown bar with long-press timer presets, previous-session hints, auto-collapsing completed exercises, and in-workout exercise add and swap.
+- 473 bundled 2-frame monochrome exercise illustrations with independent Dark and Light artwork theme settings.
+- Interactive front and back anatomical muscle heatmap showing set-volume intensity, complete with full-screen zoom and per-muscle breakdowns.
+- 20-site body measurement tracker with an interactive anatomical tape-measure diagram and automatic body-composition estimates (BMI, US Navy body fat %, lean mass, fat mass, FFMI, and waist-to-height ratio).
+- Portable data: export and import routines and full training history in human- and AI-readable Markdown (.md) and JSON (.json).
+- Material 3 and Material You design: System, Light, Dark, Pure Black (AMOLED), Android 12+ Dynamic Color, and vibrant accent presets.

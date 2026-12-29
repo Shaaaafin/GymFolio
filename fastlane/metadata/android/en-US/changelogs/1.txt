@@ -1,0 +1,1 @@
+Initial release of GymFolio (v1.0.0) with offline workout tracking, 473 bundled exercise illustrations, interactive muscle heatmap, body measurements, and Markdown/JSON import-export.

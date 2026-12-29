@@ -414,6 +414,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text("Open-source licenses", color = palette.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("GymFolio source code (GPL-3.0-or-later) · Copyright © 2026 Shafin", color = palette.labelSecondary, fontSize = 12.sp)
                     Text("Body map (MIT) · MuscleMap by Melih Colpan via openGym", color = palette.labelSecondary, fontSize = 12.sp)
                     Text("Exercise illustrations (CC BY-SA 4.0) · 473 aligned 2-frame vectors from Everkinetic & Workout Guide (Bryl Lim)", color = palette.labelSecondary, fontSize = 12.sp)
                 }

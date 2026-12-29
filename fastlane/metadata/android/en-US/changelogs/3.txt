@@ -1,0 +1,1 @@
+Redesigned Active Workout screen with pinned rest timer bar, long-press rest presets, configurable set box height, smooth keyboard insets, previous-session hints, and in-workout add/swap (v1.0.2).
