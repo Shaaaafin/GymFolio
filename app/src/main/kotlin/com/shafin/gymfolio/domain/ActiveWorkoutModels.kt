@@ -31,6 +31,7 @@ data class ActiveWorkoutPayload(
     val dayName: String,
     val originalSetCounts: List<Int>,
     val exercises: List<ActiveExerciseState>,
+    val originalExerciseIds: List<String> = emptyList(),
 )
 
 data class CompletedWorkoutSummary(
@@ -69,6 +70,9 @@ object ActiveWorkoutLogic {
 
     fun hasStructureChanged(payload: ActiveWorkoutPayload): Boolean {
         if (payload.exercises.size != payload.originalSetCounts.size) return true
+        if (payload.originalExerciseIds.isNotEmpty() &&
+            payload.exercises.map { it.exerciseId } != payload.originalExerciseIds
+        ) return true
         return payload.exercises.indices.any { i ->
             payload.exercises[i].sets.size != payload.originalSetCounts[i]
         }

@@ -418,4 +418,70 @@ object GymFolioIcons {
             }
         }
     }
+
+    val Timer: ImageVector by lazy {
+        strokeIcon("Timer") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(9.5f, 2.5f); horizontalLineTo(14.5f)
+                moveTo(12f, 6f)
+                curveTo(16.14f, 6f, 19.5f, 9.36f, 19.5f, 13.5f)
+                curveTo(19.5f, 17.64f, 16.14f, 21f, 12f, 21f)
+                curveTo(7.86f, 21f, 4.5f, 17.64f, 4.5f, 13.5f)
+                curveTo(4.5f, 9.36f, 7.86f, 6f, 12f, 6f)
+                close()
+                moveTo(12f, 9.5f); verticalLineTo(13.5f); lineTo(14.8f, 15.2f)
+            }
+        }
+    }
+
+    val Swap: ImageVector by lazy {
+        strokeIcon("Swap") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.95f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7f, 17f); verticalLineTo(5f)
+                moveTo(3.5f, 8.5f); lineTo(7f, 5f); lineTo(10.5f, 8.5f)
+                moveTo(17f, 7f); verticalLineTo(19f)
+                moveTo(13.5f, 15.5f); lineTo(17f, 19f); lineTo(20.5f, 15.5f)
+            }
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        strokeIcon("ChevronDown") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
+            }
+        }
+    }
+
+    val ChevronUp: ImageVector by lazy {
+        strokeIcon("ChevronUp") {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(18f, 15f); lineTo(12f, 9f); lineTo(6f, 15f)
+            }
+        }
+    }
 }

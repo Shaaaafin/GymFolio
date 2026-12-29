@@ -80,5 +80,9 @@ class ActiveWorkoutLogicTest {
         assertFalse(ActiveWorkoutLogic.hasStructureChanged(samplePayload()))
         assertTrue(ActiveWorkoutLogic.hasStructureChanged(samplePayload(originalCounts = listOf(3, 1))))
         assertTrue(ActiveWorkoutLogic.hasStructureChanged(samplePayload(originalCounts = listOf(2))))
+        val matchingIds = samplePayload().copy(originalExerciseIds = listOf("bench", "pullup"))
+        assertFalse(ActiveWorkoutLogic.hasStructureChanged(matchingIds))
+        val swappedIds = samplePayload().copy(originalExerciseIds = listOf("incline_bench", "pullup"))
+        assertTrue(ActiveWorkoutLogic.hasStructureChanged(swappedIds))
     }
 }

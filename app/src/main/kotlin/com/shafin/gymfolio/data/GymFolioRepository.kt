@@ -383,8 +383,18 @@ class GymFolioRepository(
         day: WorkoutDayWithExercises,
         exercisesById: Map<String, ExerciseEntity>,
     ): Pair<ActiveWorkoutPayload, Long> = withContext(Dispatchers.IO) {
+        val workoutLogs = db.historyDao().getAllWorkoutLogsOrdered()
         val loggedExercises = db.historyDao().getAllLoggedExercises()
         val loggedSetsByEx = db.historyDao().getAllLoggedSets().groupBy { it.loggedExerciseId }
+        val loggedExByLog = loggedExercises.groupBy { it.historyLogId }
+        val latestSetsByExercise = mutableMapOf<String, List<LoggedSetEntity>>()
+        for (wl in workoutLogs) {
+            for (le in (loggedExByLog[wl.id] ?: emptyList()).sortedBy { it.sortOrder }) {
+                if (le.exerciseId !in latestSetsByExercise) {
+                    latestSetsByExercise[le.exerciseId] = (loggedSetsByEx[le.id] ?: emptyList()).sortedBy { it.sortOrder }
+                }
+            }
+        }
         val bestKgByExercise = mutableMapOf<String, Double>()
         for (le in loggedExercises) {
             val maxW = loggedSetsByEx[le.id]
@@ -396,17 +406,19 @@ class GymFolioRepository(
 
         val activeExercises = day.exercises.map { te ->
             val exMeta = exercisesById[te.entity.exerciseId]
+            val lastSets = latestSetsByExercise[te.entity.exerciseId]
             ActiveExerciseState(
                 exerciseId = te.entity.exerciseId,
                 displayName = exMeta?.name ?: te.entity.exerciseId,
                 note = te.entity.note,
                 prevBestKg = bestKgByExercise[te.entity.exerciseId] ?: 0.0,
-                sets = te.sets.map { s ->
+                sets = te.sets.mapIndexed { si, s ->
+                    val prevSet = lastSets?.getOrNull(si) ?: lastSets?.lastOrNull()
                     ActiveSetState(
                         reps = s.reps,
                         weightKg = s.weightKg,
-                        prevReps = s.reps,
-                        prevWeightKg = s.weightKg,
+                        prevReps = prevSet?.reps ?: 0,
+                        prevWeightKg = prevSet?.weightKg,
                         done = false,
                     )
                 },
@@ -420,6 +432,7 @@ class GymFolioRepository(
             dayName = day.day.name,
             originalSetCounts = activeExercises.map { it.sets.size },
             exercises = activeExercises,
+            originalExerciseIds = activeExercises.map { it.exerciseId },
         )
         val startedAtMs = System.currentTimeMillis()
         saveActiveDraft(payload, startedAtMs, null)

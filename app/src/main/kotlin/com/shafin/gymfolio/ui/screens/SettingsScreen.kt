@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +53,7 @@ import com.shafin.gymfolio.data.prefs.ArtTheme
 import com.shafin.gymfolio.data.prefs.BodyFigure
 import com.shafin.gymfolio.data.prefs.HeatmapPalette
 import com.shafin.gymfolio.data.prefs.HeightUnit
+import com.shafin.gymfolio.data.prefs.SetBoxSize
 import com.shafin.gymfolio.data.prefs.ThemeMode
 import com.shafin.gymfolio.ui.components.GymFolioIcons
 import com.shafin.gymfolio.ui.components.GymFolioLogo
@@ -69,6 +73,7 @@ fun SettingsScreen(
     onHeatmapPalette: (HeatmapPalette) -> Unit,
     onRestTimerEnabled: (Boolean) -> Unit,
     onRestDefaultSec: (Int) -> Unit,
+    onSetBoxSize: (SetBoxSize) -> Unit = {},
     onExportAiMarkdown: () -> Unit = {},
     onBackupJson: () -> Unit = {},
     onRestoreJson: () -> Unit = {},
@@ -123,6 +128,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -306,6 +312,23 @@ fun SettingsScreen(
 
             // Workout
             SettingsSection("Workout") {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column {
+                        Text("Set box size", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Input row height during active workouts", color = palette.labelSecondary, fontSize = 12.sp)
+                    }
+                    SegmentedRow(
+                        items = listOf(
+                            SetBoxSize.SLIM to "Slim",
+                            SetBoxSize.MEDIUM to "Medium",
+                            SetBoxSize.TALL to "Tall",
+                        ),
+                        selected = prefs.setBoxSize,
+                        onSelect = onSetBoxSize,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SectionDivider()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

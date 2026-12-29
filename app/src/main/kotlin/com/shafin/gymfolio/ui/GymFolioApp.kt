@@ -223,6 +223,26 @@ fun GymFolioApp(
         MuscleMapMapping.computeBreakdown(inputs)
     }
 
+    val lastHistoryByExercise = remember(fullHistory) {
+        val latestSets = mutableMapOf<String, List<Pair<Int, Double?>>>()
+        val bestKg = mutableMapOf<String, Double>()
+        for (h in fullHistory) {
+            if (h.log.kind == "activity") continue
+            for (ex in h.exercises) {
+                val id = ex.entity.exerciseId
+                val pairs = ex.sets.map { it.reps to it.weightKg }
+                if (id !in latestSets && pairs.isNotEmpty()) {
+                    latestSets[id] = pairs
+                }
+                val maxW = ex.sets.mapNotNull { it.weightKg }.maxOrNull() ?: 0.0
+                if (maxW > (bestKg[id] ?: 0.0)) bestKg[id] = maxW
+            }
+        }
+        (latestSets.keys + bestKg.keys).associateWith { id ->
+            (bestKg[id] ?: 0.0) to (latestSets[id] ?: emptyList())
+        }
+    }
+
     LaunchedEffect(prefs.bodyFigure) {
         bodyPaths = app.assetCatalog.loadBodyFigurePaths(isFemale = prefs.bodyFigure == BodyFigure.FEMALE)
     }
@@ -372,6 +392,7 @@ fun GymFolioApp(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = palette.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 val showLiveChip = activeDraftEntity != null && currentOverlay != FullscreenOverlay.ActiveWorkout
@@ -626,6 +647,7 @@ fun GymFolioApp(
                     onHeatmapPalette = { scope.launch { app.preferences.setHeatmapPalette(it) } },
                     onRestTimerEnabled = { scope.launch { app.preferences.setRestTimerEnabled(it) } },
                     onRestDefaultSec = { scope.launch { app.preferences.setRestDefaultSec(it) } },
+                    onSetBoxSize = { scope.launch { app.preferences.setSetBoxSize(it) } },
                     onExportAiMarkdown = { exportMdLauncher.launch("gymfolio-overview-${LocalDate.now()}.md") },
                     onBackupJson = { exportJsonLauncher.launch("gymfolio-backup-${LocalDate.now()}.json") },
                     onRestoreJson = { restoreJsonLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -702,11 +724,19 @@ fun GymFolioApp(
                                 payload = payload,
                                 startedAtMs = draft.startedAtMs,
                                 restEndAtMs = draft.restEndAtMs,
+                                exercises = exercises,
                                 exercisesById = exercisesById,
+                                parsedMusclesById = parsedMusclesById,
+                                assetCatalog = app.assetCatalog,
+                                artIsDark = artIsDark,
+                                setBoxSize = prefs.setBoxSize,
+                                restDefaultSec = prefs.restDefaultSec,
+                                lastHistoryByExercise = lastHistoryByExercise,
                                 bodyPaths = bodyPaths,
                                 isRedHeat = isRedHeat,
                                 onTapMuscle = { slug, bd -> muscleSheetState = MuscleSheetState(slug, bd) },
                                 onExpandMap = { title, bd -> fsMapState = FsMapState(title, bd) },
+                                onOpenExerciseDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
                                 onMinimize = ::popOverlay,
                                 onUpdatePayload = { updated, startRest ->
                                     scope.launch {
@@ -716,6 +746,18 @@ fun GymFolioApp(
                                             draft.restEndAtMs
                                         }
                                         app.repository.saveActiveDraft(updated, draft.startedAtMs, nextRestEnd)
+                                    }
+                                },
+                                onStartManualRest = { sec ->
+                                    scope.launch {
+                                        if (sec != prefs.restDefaultSec) {
+                                            app.preferences.setRestDefaultSec(sec)
+                                        }
+                                        app.repository.saveActiveDraft(
+                                            payload,
+                                            draft.startedAtMs,
+                                            System.currentTimeMillis() + sec * 1000L,
+                                        )
                                     }
                                 },
                                 onAdjustRest = { deltaSec ->

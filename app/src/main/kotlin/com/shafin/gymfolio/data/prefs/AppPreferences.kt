@@ -12,6 +12,7 @@ enum class ArtTheme { AUTO, DARK, LIGHT }
 enum class HeightUnit { CM, FT }
 enum class BodyFigure { MALE, FEMALE }
 enum class HeatmapPalette { RED_HEAT, ACCENT }
+enum class SetBoxSize { SLIM, MEDIUM, TALL }
 
 data class AppPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
@@ -24,6 +25,7 @@ data class AppPreferences(
     val heatmapPalette: HeatmapPalette = HeatmapPalette.RED_HEAT,
     val restTimerEnabled: Boolean = false,
     val restDefaultSec: Int = 90,
+    val setBoxSize: SetBoxSize = SetBoxSize.SLIM,
     val userName: String = "",
     val userAge: Int? = null,
     val onboardingDone: Boolean = false,

@@ -102,6 +102,9 @@ interface HistoryDao {
     @Query("SELECT * FROM logged_sets ORDER BY sortOrder ASC")
     fun observeAllLoggedSets(): Flow<List<LoggedSetEntity>>
 
+    @Query("SELECT * FROM history_logs WHERE kind != 'activity' ORDER BY dateIso DESC, timestampMs DESC")
+    suspend fun getAllWorkoutLogsOrdered(): List<HistoryLogEntity>
+
     @Query("SELECT * FROM logged_exercises")
     suspend fun getAllLoggedExercises(): List<LoggedExerciseEntity>
 
