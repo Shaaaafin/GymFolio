@@ -1,0 +1,2 @@
+- Fixed keyboard closing automatically when editing the last exercise in Active Workout and Edit Workout (FocusHygiene now ignores programmatic IME BringIntoView scrolls and only clears focus on user drag)
+- Added a short debounce on keyboard hide to prevent focus drops during numeric/decimal keyboard switches
