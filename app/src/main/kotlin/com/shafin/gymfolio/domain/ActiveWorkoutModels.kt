@@ -4,6 +4,14 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Immutable
@@ -25,6 +33,7 @@ data class ActiveExerciseState(
     val prevBestKg: Double = 0.0,
     val sets: List<ActiveSetState>,
     val prevBestAssistKg: Double? = null,
+    val instanceId: String = "",
 )
 
 @Immutable
@@ -141,6 +150,67 @@ object ActiveWorkoutLogic {
 
     fun isExerciseCompleted(ex: ActiveExerciseState): Boolean =
         ex.sets.isNotEmpty() && ex.sets.all { it.done }
+
+    fun moveExercise(
+        payload: ActiveWorkoutPayload,
+        fromIndex: Int,
+        toIndex: Int,
+    ): ActiveWorkoutPayload {
+        if (fromIndex == toIndex || fromIndex !in payload.exercises.indices || toIndex !in payload.exercises.indices) {
+            return payload
+        }
+        val list = payload.exercises.toMutableList()
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        return payload.copy(exercises = list)
+    }
+
+    fun removeExercise(
+        payload: ActiveWorkoutPayload,
+        index: Int,
+    ): ActiveWorkoutPayload {
+        if (index !in payload.exercises.indices) return payload
+        val list = payload.exercises.toMutableList()
+        list.removeAt(index)
+        return payload.copy(exercises = list)
+    }
+
+    fun computeStableExerciseKeys(exercises: List<ActiveExerciseState>): List<String> {
+        val counts = mutableMapOf<String, Int>()
+        return exercises.map { ex ->
+            if (ex.instanceId.isNotBlank()) {
+                ex.instanceId
+            } else {
+                val occ = counts.getOrDefault(ex.exerciseId, 0)
+                counts[ex.exerciseId] = occ + 1
+                "${ex.exerciseId}_$occ"
+            }
+        }
+    }
+
+    private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+
+    fun toEpochMillis(
+        date: LocalDate,
+        time: LocalTime,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
+
+    fun dateToUtcPickerMillis(date: LocalDate): Long =
+        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    fun utcPickerMillisToDate(millis: Long): LocalDate =
+        Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+
+    fun formatTimeOfDay(
+        epochMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        if (epochMillis <= 0L) return ""
+        return Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalTime().format(timeFormatter)
+    }
+
+    fun formatTimeOfDay(time: LocalTime): String = time.format(timeFormatter)
 
     private fun round1(value: Double): Double = (value * 10.0).roundToInt() / 10.0
 }

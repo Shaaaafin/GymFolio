@@ -1,0 +1,3 @@
+- Mid-workout exercise options: remove an exercise from the current session (with Undo) and rearrange exercises via Move up/down or a Reorder sheet
+- Log Completed Workout from Home (+ Quick Log) with custom date, start time, duration, plan pre-fill or freestyle, and smart rotation toggle
+- History rows and detail sheets now show the logged workout time alongside the date

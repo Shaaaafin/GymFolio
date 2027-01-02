@@ -1027,9 +1027,11 @@ private fun StatsHistoryPage(
                             )
                             Text(entry.log.title, color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        val timeLabel = ActiveWorkoutLogic.formatTimeOfDay(entry.log.timestampMs)
                         val metaText = if (isAct) {
                             buildList {
                                 add(entry.log.dateIso)
+                                if (timeLabel.isNotEmpty()) add(timeLabel)
                                 add(dur)
                                 entry.log.distanceKm?.takeIf { it > 0.0 }?.let { add("${fmtNum(it)} km") }
                                 entry.log.speedKmh?.takeIf { it > 0.0 }?.let { add("${fmtNum(it)} km/h") }
@@ -1038,7 +1040,12 @@ private fun StatsHistoryPage(
                                 entry.log.caloriesKcal?.takeIf { it > 0 }?.let { add("~$it kcal") }
                             }.joinToString(" · ")
                         } else {
-                            "${entry.log.dateIso} · $dur · ${entry.exercises.size} exercises"
+                            buildList {
+                                add(entry.log.dateIso)
+                                if (timeLabel.isNotEmpty()) add(timeLabel)
+                                add(dur)
+                                add("${entry.exercises.size} exercises")
+                            }.joinToString(" · ")
                         }
                         Text(
                             text = metaText,
@@ -1072,8 +1079,17 @@ private fun StatsHistoryPage(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val selTime = ActiveWorkoutLogic.formatTimeOfDay(sel.log.timestampMs)
                 Text(sel.log.title, color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text("${sel.log.dateIso} · ${ActiveWorkoutLogic.formatElapsed(sel.log.durationSec)}", color = palette.labelSecondary, fontSize = 12.sp)
+                Text(
+                    text = buildList {
+                        add(sel.log.dateIso)
+                        if (selTime.isNotEmpty()) add(selTime)
+                        add(ActiveWorkoutLogic.formatElapsed(sel.log.durationSec))
+                    }.joinToString(" · "),
+                    color = palette.labelSecondary,
+                    fontSize = 12.sp,
+                )
                 if (sel.log.kind == "activity") {
                     val chips = buildList {
                         sel.log.distanceKm?.takeIf { it > 0.0 }?.let { add("Distance" to "${fmtNum(it)} km") }

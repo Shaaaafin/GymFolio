@@ -90,6 +90,7 @@ import com.shafin.gymfolio.ui.screens.ExerciseDemoScreen
 import com.shafin.gymfolio.ui.screens.ExercisesScreen
 import com.shafin.gymfolio.ui.screens.FinishWorkoutSheet
 import com.shafin.gymfolio.ui.screens.HomeScreen
+import com.shafin.gymfolio.ui.screens.LogPastWorkoutScreen
 import com.shafin.gymfolio.ui.screens.NewRoutineScreen
 import com.shafin.gymfolio.ui.screens.OnboardingScreen
 import com.shafin.gymfolio.ui.screens.PlansScreen
@@ -115,6 +116,7 @@ private sealed interface FullscreenOverlay {
     data class ActiveWorkout(val openPickerInitially: Boolean = false) : FullscreenOverlay
     data object BodyLog : FullscreenOverlay
     data object CardioLog : FullscreenOverlay
+    data object PastWorkoutLog : FullscreenOverlay
     data class WorkoutDetail(val routineId: String, val dayId: String) : FullscreenOverlay
     data class ExerciseDemo(val exercise: ExerciseEntity) : FullscreenOverlay
     data class WorkoutBuilder(
@@ -918,6 +920,24 @@ fun GymFolioApp(
                                         }
                                     }
                                 },
+                                onRemoveExerciseWithUndo = { ei ->
+                                    val removed = payload.exercises.getOrNull(ei) ?: return@ActiveWorkoutScreen
+                                    val withoutEx = ActiveWorkoutLogic.removeExercise(payload, ei)
+                                    updateActiveDraft(withoutEx, localRestEndAtMs, immediate = true)
+                                    scope.launch {
+                                        val res = snackbarHostState.showSnackbar(
+                                            message = "Removed ${removed.displayName}",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Long,
+                                        )
+                                        if (res == SnackbarResult.ActionPerformed) {
+                                            val currentBase = localActivePayload ?: withoutEx
+                                            val list = currentBase.exercises.toMutableList()
+                                            list.add(ei.coerceIn(0, list.size), removed)
+                                            updateActiveDraft(currentBase.copy(exercises = list), localRestEndAtMs, immediate = true)
+                                        }
+                                    }
+                                },
                                 onCompleteConfirm = { updateTpl, completedOnly ->
                                     val finalPayload = localActivePayload ?: payload
                                     draftSaveJob?.cancel()
@@ -984,6 +1004,41 @@ fun GymFolioApp(
                         }
                     },
                 )
+                FullscreenOverlay.PastWorkoutLog -> LogPastWorkoutScreen(
+                    routines = routines,
+                    latestWorkoutDateIso = history.firstOrNull { it.kind != "activity" }?.dateIso,
+                    exercises = exercises,
+                    exercisesById = exercisesById,
+                    parsedMusclesById = parsedMusclesById,
+                    lastHistoryByExercise = lastHistoryByExercise,
+                    lastBestAssistByExercise = lastBestAssistByExercise,
+                    bodyWeightKg = bodyLogs.lastOrNull()?.weightKg,
+                    assetCatalog = app.assetCatalog,
+                    artIsDark = artIsDark,
+                    onOpenExerciseDemo = { ex -> pushOverlay(FullscreenOverlay.ExerciseDemo(ex)) },
+                    onBack = ::popOverlay,
+                    onSave = { dateIso, timestampMs, durationSec, title, routineId, routineName, dayId, exList, advanceRotation, notes ->
+                        scope.launch {
+                            app.repository.logCompletedWorkout(
+                                dateIso = dateIso,
+                                timestampMs = timestampMs,
+                                durationSec = durationSec,
+                                title = title,
+                                routineId = routineId,
+                                routineName = routineName,
+                                dayId = dayId,
+                                exercises = exList,
+                                bodyWeightKg = bodyLogs.lastOrNull()?.weightKg,
+                                advanceRotation = advanceRotation,
+                                notes = notes,
+                            )
+                            popOverlay()
+                            val timeStr = ActiveWorkoutLogic.formatTimeOfDay(timestampMs)
+                            showMessage("Logged \"$title\" ($dateIso · $timeStr)")
+                        }
+                    },
+                    onShowMessage = ::showMessage,
+                )
                 is FullscreenOverlay.ExerciseDemo -> ExerciseDemoScreen(
                     exercise = current.exercise,
                     assetCatalog = app.assetCatalog,
@@ -1049,6 +1104,10 @@ fun GymFolioApp(
     if (showQuickLogSheet) {
         HomeQuickLogSheet(
             onDismiss = { showQuickLogSheet = false },
+            onLogCompletedWorkout = {
+                showQuickLogSheet = false
+                pushOverlay(FullscreenOverlay.PastWorkoutLog)
+            },
             onStartSingleWorkout = ::startSingleWorkout,
             onOpenCardio = {
                 showQuickLogSheet = false
@@ -1124,6 +1183,7 @@ fun GymFolioApp(
 @Composable
 private fun HomeQuickLogSheet(
     onDismiss: () -> Unit,
+    onLogCompletedWorkout: () -> Unit,
     onStartSingleWorkout: () -> Unit,
     onOpenCardio: () -> Unit,
 ) {
@@ -1143,6 +1203,31 @@ private fun HomeQuickLogSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Quick Log", color = palette.label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceHigh)
+                    .clickable(onClick = onLogCompletedWorkout)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(GymFolioIcons.Check, contentDescription = null, tint = palette.accentInk, modifier = Modifier.size(20.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Log Completed Workout", color = palette.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Already finished · pick date, time & workout", color = palette.labelSecondary, fontSize = 11.5.sp)
+                }
+                Icon(GymFolioIcons.ChevronRight, contentDescription = null, tint = palette.labelTertiary, modifier = Modifier.size(18.dp))
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

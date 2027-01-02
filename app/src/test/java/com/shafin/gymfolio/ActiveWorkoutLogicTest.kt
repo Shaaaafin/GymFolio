@@ -9,6 +9,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 
 class ActiveWorkoutLogicTest {
 
@@ -111,5 +114,71 @@ class ActiveWorkoutLogicTest {
         assertEquals(listOf("Assisted Pull-Up: 0 kg assist (BW)"), ActiveWorkoutLogic.detectPrs(payload))
         // Effective load for done sets only: (74.5 - 15)*8 + (74.5 - 0)*6 = 476 + 447 = 923
         assertEquals(923.0, ActiveWorkoutLogic.totalVolumeKg(payload, onlyCompleted = true), 0.01)
+    }
+
+    @Test
+    fun movesExercisesAndMarksStructureChanged() {
+        val base = samplePayload().copy(originalExerciseIds = listOf("bench", "pullup"))
+        val moved = ActiveWorkoutLogic.moveExercise(base, 0, 1)
+        assertEquals(listOf("pullup", "bench"), moved.exercises.map { it.exerciseId })
+        assertTrue(ActiveWorkoutLogic.hasStructureChanged(moved))
+
+        // No-op & out-of-bounds return unchanged payload
+        assertEquals(base, ActiveWorkoutLogic.moveExercise(base, 0, 0))
+        assertEquals(base, ActiveWorkoutLogic.moveExercise(base, -1, 1))
+        assertEquals(base, ActiveWorkoutLogic.moveExercise(base, 0, 5))
+    }
+
+    @Test
+    fun removesExercisesAndMarksStructureChanged() {
+        val base = samplePayload().copy(originalExerciseIds = listOf("bench", "pullup"))
+        val afterFirst = ActiveWorkoutLogic.removeExercise(base, 0)
+        assertEquals(listOf("pullup"), afterFirst.exercises.map { it.exerciseId })
+        assertTrue(ActiveWorkoutLogic.hasStructureChanged(afterFirst))
+
+        val empty = ActiveWorkoutLogic.removeExercise(afterFirst, 0)
+        assertTrue(empty.exercises.isEmpty())
+        assertTrue(ActiveWorkoutLogic.hasStructureChanged(empty))
+
+        // Out-of-bounds returns unchanged payload
+        assertEquals(base, ActiveWorkoutLogic.removeExercise(base, -1))
+        assertEquals(base, ActiveWorkoutLogic.removeExercise(base, 2))
+    }
+
+    @Test
+    fun computesStableExerciseKeysAcrossReorderAndDuplicates() {
+        val withIds = listOf(
+            ActiveExerciseState(exerciseId = "bench", displayName = "Bench", sets = emptyList(), instanceId = "id-a"),
+            ActiveExerciseState(exerciseId = "bench", displayName = "Bench", sets = emptyList(), instanceId = "id-b"),
+            ActiveExerciseState(exerciseId = "pullup", displayName = "Pullup", sets = emptyList(), instanceId = "id-c"),
+        )
+        assertEquals(listOf("id-a", "id-b", "id-c"), ActiveWorkoutLogic.computeStableExerciseKeys(withIds))
+        val reordered = listOf(withIds[2], withIds[1], withIds[0])
+        assertEquals(listOf("id-c", "id-b", "id-a"), ActiveWorkoutLogic.computeStableExerciseKeys(reordered))
+
+        val legacy = listOf(
+            ActiveExerciseState(exerciseId = "curl", displayName = "Curl", sets = emptyList()),
+            ActiveExerciseState(exerciseId = "curl", displayName = "Curl", sets = emptyList()),
+            ActiveExerciseState(exerciseId = "row", displayName = "Row", sets = emptyList()),
+        )
+        assertEquals(listOf("curl_0", "curl_1", "row_0"), ActiveWorkoutLogic.computeStableExerciseKeys(legacy))
+        val legacyMoved = listOf(legacy[2], legacy[0], legacy[1])
+        assertEquals(listOf("row_0", "curl_0", "curl_1"), ActiveWorkoutLogic.computeStableExerciseKeys(legacyMoved))
+    }
+
+    @Test
+    fun convertsDatesAndTimesWithoutTimezoneDateShift() {
+        val dhaka = ZoneId.of("Asia/Dhaka") // UTC+6
+        val date = LocalDate.of(2027, 1, 1)
+        val time = LocalTime.of(18, 30)
+
+        val utcPickerMillis = ActiveWorkoutLogic.dateToUtcPickerMillis(date)
+        assertEquals(date, ActiveWorkoutLogic.utcPickerMillisToDate(utcPickerMillis))
+
+        val epoch = ActiveWorkoutLogic.toEpochMillis(date, time, dhaka)
+        assertEquals("6:30 PM", ActiveWorkoutLogic.formatTimeOfDay(epoch, dhaka))
+        assertEquals("6:30 PM", ActiveWorkoutLogic.formatTimeOfDay(time))
+        assertEquals("", ActiveWorkoutLogic.formatTimeOfDay(0L, dhaka))
+        assertEquals("", ActiveWorkoutLogic.formatTimeOfDay(-100L, dhaka))
     }
 }

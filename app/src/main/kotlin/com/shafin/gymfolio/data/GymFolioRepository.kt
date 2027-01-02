@@ -468,6 +468,7 @@ class GymFolioRepository(
                 note = te.entity.note,
                 prevBestKg = if (assisted) 0.0 else (bestKgByExercise[te.entity.exerciseId] ?: 0.0),
                 prevBestAssistKg = if (assisted) bestAssistKgByExercise[te.entity.exerciseId] else null,
+                instanceId = UUID.randomUUID().toString(),
                 sets = te.sets.mapIndexed { si, s ->
                     val prevSet = lastSets?.getOrNull(si) ?: lastSets?.lastOrNull()
                     ActiveSetState(
@@ -589,6 +590,88 @@ class GymFolioRepository(
         CompletedWorkoutSummary(
             dayName = payload.dayName,
             durationText = ActiveWorkoutLogic.formatElapsed(durationSec),
+            totalSets = totalSetsCount,
+            volumeKg = volumeKg,
+            prs = prs,
+        )
+    }
+
+    suspend fun logCompletedWorkout(
+        dateIso: String,
+        timestampMs: Long,
+        durationSec: Long,
+        title: String,
+        routineId: String,
+        routineName: String,
+        dayId: String?,
+        exercises: List<ActiveExerciseState>,
+        bodyWeightKg: Double?,
+        advanceRotation: Boolean,
+        notes: String = "",
+    ): CompletedWorkoutSummary = withContext(Dispatchers.IO) {
+        val safeDuration = durationSec.coerceAtLeast(60L)
+        val normalizedExercises = exercises.map { ex ->
+            ex.copy(sets = ex.sets.map { it.copy(done = true) })
+        }
+        val effectivePayload = ActiveWorkoutPayload(
+            routineId = routineId,
+            routineName = routineName,
+            dayId = dayId ?: "past_${UUID.randomUUID().toString().take(8)}",
+            dayName = title,
+            originalSetCounts = normalizedExercises.map { it.sets.size },
+            exercises = normalizedExercises,
+            originalExerciseIds = normalizedExercises.map { it.exerciseId },
+            bodyWeightKg = bodyWeightKg,
+        )
+        val prs = ActiveWorkoutLogic.detectPrs(effectivePayload)
+        val volumeKg = ActiveWorkoutLogic.totalVolumeKg(effectivePayload)
+        val totalSetsCount = ActiveWorkoutLogic.totalSets(effectivePayload)
+        val logId = "h_${UUID.randomUUID().toString().take(8)}"
+
+        val logEntity = HistoryLogEntity(
+            id = logId,
+            kind = "workout",
+            dateIso = dateIso,
+            timestampMs = timestampMs,
+            title = title,
+            routineName = routineName,
+            durationSec = safeDuration,
+            notes = notes,
+            prsJson = json.encodeToString(prs),
+            deltaText = if (prs.isNotEmpty()) "${prs.size} PR${if (prs.size == 1) "" else "s"}" else "",
+        )
+        val loggedEx = mutableListOf<LoggedExerciseEntity>()
+        val loggedSets = mutableListOf<LoggedSetEntity>()
+        normalizedExercises.forEachIndexed { ei, ex ->
+            val leId = "le_${UUID.randomUUID().toString().take(8)}"
+            loggedEx.add(
+                LoggedExerciseEntity(
+                    id = leId,
+                    historyLogId = logId,
+                    exerciseId = ex.exerciseId,
+                    sortOrder = ei,
+                ),
+            )
+            ex.sets.forEachIndexed { si, s ->
+                loggedSets.add(
+                    LoggedSetEntity(
+                        id = "ls_${UUID.randomUUID().toString().take(8)}",
+                        loggedExerciseId = leId,
+                        reps = s.reps.coerceAtLeast(1),
+                        weightKg = s.weightKg,
+                        sortOrder = si,
+                    ),
+                )
+            }
+        }
+        db.historyDao().saveFullWorkout(logEntity, loggedEx, loggedSets)
+        if (advanceRotation && routineId.isNotBlank() && !dayId.isNullOrBlank()) {
+            db.routineDao().updateLastCompletedDay(routineId, dayId)
+        }
+
+        CompletedWorkoutSummary(
+            dayName = title,
+            durationText = ActiveWorkoutLogic.formatElapsed(safeDuration),
             totalSets = totalSetsCount,
             volumeKg = volumeKg,
             prs = prs,
